@@ -1,0 +1,43 @@
+{
+  "version": "2026.1",
+  "reviewed_date": "2026-12-05",
+  "sources": [
+    "Ministry of Health and Family Welfare (MoHFW) & National Blood Transfusion Council (NBTC), Government of India — Guidelines for Blood Donor Selection & Referral",
+    "World Health Organization (WHO) — Blood Donor Selection: Guidelines on Assessing Donor Suitability for Blood Donation"
+  ],
+  "disclaimer": "Educational information only. Final donor eligibility, physical assessment, hemoglobin testing, and transfusion compatibility are determined strictly by qualified medical personnel at an authorised blood centre.",
+  "whole_blood_intervals_days": {
+    "Male": 90,
+    "Female": 120,
+    "Unspecified": 120
+  },
+  "component_intervals_days": {
+    "Whole Blood / RBC": 120,
+    "Plasma": 28,
+    "Platelets": 14,
+    "CrossComponentToApheresis": 28,
+    "CrossComponentToWholeBlood": 28
+  },
+  "educational_eligibility": [
+    {
+      "criterion": "Age",
+      "guidance": "18 to 65 years (first-time donors generally up to 60 years, subject to medical officer review)."
+    },
+    {
+      "criterion": "Body Weight",
+      "guidance": "Minimum 45 kg for whole blood (350 ml for 45–54 kg; 450 ml for 55 kg and above). Apheresis generally requires at least 50 kg."
+    },
+    {
+      "criterion": "Hemoglobin (Hb)",
+      "guidance": "Minimum 12.5 g/dL, tested at the blood centre prior to every donation."
+    },
+    {
+      "criterion": "Donation Interval (India NBTC)",
+      "guidance": "Whole blood: minimum 90 days (3 months) for male donors and 120 days (4 months) for female donors. Platelet/plasma apheresis follows shorter intervals (typically 14–28 days) as assessed by the blood centre physician."
+    },
+    {
+      "criterion": "Vital Signs & General Health",
+      "guidance": "Normal temperature, pulse, and blood pressure on the day of donation; no active infection, fever, or recent deferral."
+    }
+  ]
+}
