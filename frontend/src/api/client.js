@@ -1,3 +1,4 @@
+const API_BASE = (import.meta.env?.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const TOKEN_KEY = 'hemolink_token';
 const LEGACY_TOKEN_KEY = 'lifelink_token';
 
@@ -24,7 +25,7 @@ async function request(path, options = {}) {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const resp = await fetch(path, { ...options, headers });
+  const resp = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const contentType = resp.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await resp.json() : await resp.text();
   if (!resp.ok) {

@@ -1,0 +1,7 @@
+# Optional dependencies only needed for the legacy Streamlit entrypoint (app.py)
+-r requirements.txt
+streamlit>=1.36.0
+pandas>=2.2.0
+folium>=0.17.0
+streamlit-folium>=0.22.0
+plotly>=5.22.0

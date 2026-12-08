@@ -3,11 +3,12 @@ HEMOLINK FastAPI Backend Server.
 Exposes REST endpoints backed by SQLite and serves the built React SPA if present.
 """
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -119,10 +120,13 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="HEMOLINK API", version="2.0.0", lifespan=lifespan)
 
+_cors_env = (os.getenv("HEMOLINK_CORS_ORIGINS") or "").strip()
+_cors_origins = [o.strip() for o in _cors_env.split(",") if o.strip()] if _cors_env else ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    allow_credentials=bool(_cors_env),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -950,16 +954,35 @@ def api_my_hemopoints(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[
     return get_user_points_summary(user["id"])
 
 
+def _resolve_verify_base_url(request: Request) -> str:
+    env_url = (os.getenv("HEMOLINK_PUBLIC_URL") or "").strip()
+    if env_url:
+        return f"{env_url.rstrip('/')}/verify"
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    if host:
+        return f"{proto}://{host}/verify"
+    return f"{str(request.base_url).rstrip('/')}/verify"
+
+
 @app.get("/api/hemopoints/certificate", response_class=HTMLResponse)
 @app.get("/api/lifepoints/certificate", response_class=HTMLResponse)
-def api_certificate(user: Dict[str, Any] = Depends(get_current_user)) -> HTMLResponse:
-    issued = issue_and_store_certificate(user_id=user["id"], recipient_name=user["full_name"])
+def api_certificate(request: Request, user: Dict[str, Any] = Depends(get_current_user)) -> HTMLResponse:
+    issued = issue_and_store_certificate(
+        user_id=user["id"],
+        recipient_name=user["full_name"],
+        base_verify_url=_resolve_verify_base_url(request),
+    )
     return HTMLResponse(content=issued["html"])
 
 
 @app.get("/api/hemopoints/certificate/meta")
-def api_certificate_meta(user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
-    issued = issue_and_store_certificate(user_id=user["id"], recipient_name=user["full_name"])
+def api_certificate_meta(request: Request, user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    issued = issue_and_store_certificate(
+        user_id=user["id"],
+        recipient_name=user["full_name"],
+        base_verify_url=_resolve_verify_base_url(request),
+    )
     return {"certificate": issued["certificate"]}
 
 
@@ -1066,3 +1089,11 @@ if FRONTEND_DIST.exists():
         if full_path and candidate.is_file():
             return FileResponse(str(candidate))
         return FileResponse(str(FRONTEND_DIST / "index.html"))
+else:
+    @app.get("/")
+    def root_no_dist() -> Dict[str, str]:
+        return {
+            "app": APP_NAME,
+            "status": "api_only",
+            "message": "Frontend build not found. Run 'cd frontend && npm run build' to serve the web UI.",
+        }

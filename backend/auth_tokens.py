@@ -16,7 +16,7 @@ from config import DATA_DIR
 
 
 def _get_signing_secret() -> bytes:
-    env_key = os.getenv("LIFELINK_SECRET_KEY")
+    env_key = os.getenv("HEMOLINK_SECRET_KEY") or os.getenv("LIFELINK_SECRET_KEY")
     if env_key:
         return env_key.encode("utf-8")
     secret_file: Path = DATA_DIR / ".jwt_secret"

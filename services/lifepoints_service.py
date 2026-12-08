@@ -269,6 +269,18 @@ def issue_and_store_certificate(
 
         if existing:
             cert_record = dict(existing)
+            expected_url = f"{base_verify_url.rstrip('/')}/{cert_record['certificate_ref']}"
+            if (
+                cert_record["verify_url"] != expected_url
+                and not base_verify_url.startswith("http://localhost")
+                and not base_verify_url.startswith("http://127.0.0.1")
+                and not base_verify_url.startswith("http://testserver")
+            ):
+                conn.execute(
+                    "UPDATE certificates SET verify_url = ? WHERE id = ?",
+                    (expected_url, cert_record["id"]),
+                )
+                cert_record["verify_url"] = expected_url
         else:
             digest = hashlib.sha256(
                 f"hemolink:{user_id}:{recipient_name}:{total_points}:{total_donations}:{utc_now_iso()}".encode("utf-8")

@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Local runtime secrets & SQLite database files
+.env
+data/.jwt_secret
+data/*.db
+data/*.db-wal
+data/*.db-shm
