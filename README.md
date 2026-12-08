@@ -146,3 +146,5 @@ See [`.env.example`](.env.example):
 - `HEMOLINK_DB_PATH`: Persistent file path for SQLite database (defaults to `data/lifelink.db`).
 - `HEMOLINK_CORS_ORIGINS`: Optional comma-separated allowed origins if hosting frontend separately (with `VITE_API_BASE_URL` on frontend).
 - `HEMOLINK_SMS_PROVIDER`: `Mock` (default), `Twilio`, or `MSG91` with corresponding gateway credentials.
+#   H e m o l i n k  
+ 
