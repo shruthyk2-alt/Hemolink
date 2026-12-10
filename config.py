@@ -3,6 +3,7 @@ Central configuration and domain constants for HEMOLINK.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 try:
@@ -14,10 +15,22 @@ except Exception:
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
+
+
+def _resolve_writable_data_dir() -> Path:
+    if os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        return Path(tempfile.gettempdir()) / "hemolink_data"
+    probe = DATA_DIR if DATA_DIR.exists() else BASE_DIR
+    if not os.access(probe, os.W_OK):
+        return Path(tempfile.gettempdir()) / "hemolink_data"
+    return DATA_DIR
+
+
+WRITABLE_DATA_DIR = _resolve_writable_data_dir()
 DB_PATH = Path(
     os.getenv("HEMOLINK_DB_PATH")
     or os.getenv("LIFELINK_DB_PATH")
-    or str(DATA_DIR / "lifelink.db")
+    or str(WRITABLE_DATA_DIR / "lifelink.db")
 )
 
 APP_NAME = "HEMOLINK"

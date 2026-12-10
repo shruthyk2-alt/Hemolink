@@ -12,20 +12,28 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from config import DATA_DIR
+from config import WRITABLE_DATA_DIR
+
+_FALLBACK_PROCESS_SECRET: Optional[bytes] = None
 
 
 def _get_signing_secret() -> bytes:
+    global _FALLBACK_PROCESS_SECRET
     env_key = os.getenv("HEMOLINK_SECRET_KEY") or os.getenv("LIFELINK_SECRET_KEY")
     if env_key:
         return env_key.encode("utf-8")
-    secret_file: Path = DATA_DIR / ".jwt_secret"
-    secret_file.parent.mkdir(parents=True, exist_ok=True)
-    if secret_file.exists():
-        return secret_file.read_bytes().strip()
-    new_secret = secrets.token_hex(32).encode("utf-8")
-    secret_file.write_bytes(new_secret)
-    return new_secret
+    try:
+        secret_file: Path = WRITABLE_DATA_DIR / ".jwt_secret"
+        secret_file.parent.mkdir(parents=True, exist_ok=True)
+        if secret_file.exists():
+            return secret_file.read_bytes().strip()
+        new_secret = secrets.token_hex(32).encode("utf-8")
+        secret_file.write_bytes(new_secret)
+        return new_secret
+    except OSError:
+        if _FALLBACK_PROCESS_SECRET is None:
+            _FALLBACK_PROCESS_SECRET = secrets.token_hex(32).encode("utf-8")
+        return _FALLBACK_PROCESS_SECRET
 
 
 def create_access_token(user_id: int, role: str, ttl_seconds: int = 86400) -> str:

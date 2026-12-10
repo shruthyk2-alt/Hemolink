@@ -34,6 +34,7 @@ from config import (
     URGENCY_LEVELS,
     USER_ROLES,
 )
+import database.db as _db_mod
 from database.db import utc_now_iso
 from database.seed import seed_demo_data
 from services.admin_service import (
@@ -117,15 +118,29 @@ from utils.security import validate_phone
 
 RUNTIME_SMS_CONFIG: Dict[str, str] = dict(SMS_CONFIG)
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+_INITIALIZED_DB_PATHS: set[str] = set()
+
+
+def _ensure_db_initialized() -> None:
+    key = str(_db_mod.DB_PATH)
+    if key not in _INITIALIZED_DB_PATHS:
+        seed_demo_data()
+        _INITIALIZED_DB_PATHS.add(key)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    seed_demo_data()
+    _ensure_db_initialized()
     yield
 
 
 app = FastAPI(title="HEMOLINK API", version="2.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def ensure_serverless_db_ready(request: Request, call_next):
+    _ensure_db_initialized()
+    return await call_next(request)
 
 _cors_env = (os.getenv("HEMOLINK_CORS_ORIGINS") or "").strip()
 _cors_origins = [o.strip() for o in _cors_env.split(",") if o.strip()] if _cors_env else ["*"]
@@ -1097,6 +1112,9 @@ def _resolve_verify_base_url(request: Request) -> str:
     env_url = (os.getenv("HEMOLINK_PUBLIC_URL") or "").strip()
     if env_url:
         return f"{env_url.rstrip('/')}/verify"
+    origin = (request.headers.get("origin") or "").strip()
+    if origin.startswith("https://") or origin.startswith("http://"):
+        return f"{origin.rstrip('/')}/verify"
     proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
     if host:

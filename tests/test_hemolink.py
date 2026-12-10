@@ -845,6 +845,10 @@ def test_vercel_and_spa_route_fallback(tmp_path: Path, monkeypatch) -> None:
             for r in cfg.get("rewrites", [])
         )
     assert root_vercel.get("outputDirectory") == "frontend/dist"
+    root_rewrites = root_vercel.get("rewrites", [])
+    api_idx = next(i for i, r in enumerate(root_rewrites) if r.get("source") == "/api/(.*)" and r.get("destination") == "/api/index")
+    spa_idx = next(i for i, r in enumerate(root_rewrites) if r.get("source") == "/(.*)" and r.get("destination") == "/index.html")
+    assert api_idx < spa_idx
 
     app_jsx = (repo_root / "frontend" / "src" / "App.jsx").read_text(encoding="utf-8")
     for route_path in ('path="/"', 'path="/auth"', 'path="/dashboard"', 'path="/donor-dashboard"', 'path="/community"'):
@@ -857,7 +861,17 @@ def test_vercel_and_spa_route_fallback(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(config, "DB_PATH", db_file)
     monkeypatch.setattr(db_mod, "DB_PATH", db_file)
 
+    monkeypatch.setenv("VERCEL", "1")
+    assert "hemolink_data" in str(config._resolve_writable_data_dir())
+    monkeypatch.delenv("VERCEL", raising=False)
+
+    from api.index import app as vercel_app
     from backend.main import FRONTEND_DIST, app
+
+    # Simulate serverless call without ASGI lifespan context manager
+    cold_client = TestClient(vercel_app)
+    assert cold_client.get("/api/health").status_code == 200
+    assert cold_client.post("/api/auth/demo-login", json={"phone": "+919845011101"}).status_code == 200
 
     with TestClient(app) as client:
         if FRONTEND_DIST.exists():

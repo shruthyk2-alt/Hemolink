@@ -27,6 +27,12 @@ async function request(path, options = {}) {
   }
   const resp = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const contentType = resp.headers.get('content-type') || '';
+  const expectsHtml = path.startsWith('/api/hemopoints/certificate') || path.startsWith('/api/lifepoints/certificate');
+  if (!expectsHtml && !contentType.includes('application/json') && contentType.includes('text/html')) {
+    throw new Error(
+      'HEMOLINK backend API is unreachable (received HTML instead of JSON). If frontend and backend are hosted separately, set VITE_API_BASE_URL in Vercel.'
+    );
+  }
   const data = contentType.includes('application/json') ? await resp.json() : await resp.text();
   if (!resp.ok) {
     const msg = (data && data.detail) || (typeof data === 'string' ? data : 'Request failed');
