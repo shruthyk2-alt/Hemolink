@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import time
@@ -14,14 +15,39 @@ from typing import Any, Dict, Optional
 
 from config import WRITABLE_DATA_DIR
 
+_logger = logging.getLogger("hemolink.auth")
+_WARNED_SERVERLESS_FALLBACK = False
 _FALLBACK_PROCESS_SECRET: Optional[bytes] = None
 
 
+def _is_serverless_runtime() -> bool:
+    return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+
+
 def _get_signing_secret() -> bytes:
-    global _FALLBACK_PROCESS_SECRET
+    global _FALLBACK_PROCESS_SECRET, _WARNED_SERVERLESS_FALLBACK
     env_key = os.getenv("HEMOLINK_SECRET_KEY") or os.getenv("LIFELINK_SECRET_KEY")
     if env_key:
         return env_key.encode("utf-8")
+
+    # On serverless platforms (e.g. Vercel), /tmp is isolated per instance; derive a consistent
+    # deterministic project fallback instead of generating mismatched per-instance random keys.
+    if _is_serverless_runtime():
+        if not _WARNED_SERVERLESS_FALLBACK:
+            _logger.warning(
+                "HEMOLINK_SECRET_KEY is not set on serverless runtime; using deterministic fallback secret. "
+                "Configure HEMOLINK_SECRET_KEY in environment variables for production."
+            )
+            _WARNED_SERVERLESS_FALLBACK = True
+        seed_id = (
+            os.getenv("VERCEL_PROJECT_ID")
+            or os.getenv("VERCEL_GIT_REPO_SLUG")
+            or os.getenv("VERCEL_PROJECT_PRODUCTION_URL")
+            or os.getenv("VERCEL_URL")
+            or "hemolink-serverless-default"
+        )
+        return hashlib.sha256(f"hemolink-serverless-secret:{seed_id}".encode("utf-8")).hexdigest().encode("utf-8")
+
     try:
         secret_file: Path = WRITABLE_DATA_DIR / ".jwt_secret"
         secret_file.parent.mkdir(parents=True, exist_ok=True)

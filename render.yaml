@@ -13,3 +13,12 @@ services:
         generateValue: true
       - key: HEMOLINK_SMS_PROVIDER
         value: Mock
+      - key: HEMOLINK_CORS_ORIGINS
+        value: "*"
+      # If using a Render persistent disk (Starter plan or higher), mount at /var/data and set:
+      # - key: HEMOLINK_DB_PATH
+      #   value: /var/data/lifelink.db
+      # disk:
+      #   name: hemolink-data
+      #   mountPath: /var/data
+      #   sizeGB: 1

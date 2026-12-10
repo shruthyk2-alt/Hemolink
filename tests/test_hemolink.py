@@ -846,7 +846,11 @@ def test_vercel_and_spa_route_fallback(tmp_path: Path, monkeypatch) -> None:
         )
     assert root_vercel.get("outputDirectory") == "frontend/dist"
     root_rewrites = root_vercel.get("rewrites", [])
-    api_idx = next(i for i, r in enumerate(root_rewrites) if r.get("source") == "/api/(.*)" and r.get("destination") == "/api/index")
+    api_idx = next(
+        i
+        for i, r in enumerate(root_rewrites)
+        if r.get("source") == "/api/:path*" and r.get("destination") == "/api/index?__vercel_path=:path*"
+    )
     spa_idx = next(i for i, r in enumerate(root_rewrites) if r.get("source") == "/(.*)" and r.get("destination") == "/index.html")
     assert api_idx < spa_idx
 
@@ -858,20 +862,54 @@ def test_vercel_and_spa_route_fallback(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("HEMOLINK_DB_PATH", str(db_file))
     import config
     import database.db as db_mod
+    from backend import auth_tokens
     monkeypatch.setattr(config, "DB_PATH", db_file)
     monkeypatch.setattr(db_mod, "DB_PATH", db_file)
 
+    # Verify deterministic serverless fallback when VERCEL=1 and HEMOLINK_SECRET_KEY is unset
     monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("HEMOLINK_SECRET_KEY", raising=False)
+    monkeypatch.delenv("LIFELINK_SECRET_KEY", raising=False)
+    monkeypatch.setenv("VERCEL_PROJECT_ID", "prj_test_hemolink")
     assert "hemolink_data" in str(config._resolve_writable_data_dir())
-    monkeypatch.delenv("VERCEL", raising=False)
+    s1 = auth_tokens._get_signing_secret()
+    s2 = auth_tokens._get_signing_secret()
+    assert s1 == s2 and len(s1) >= 32
+
+    # Verify explicit HEMOLINK_SECRET_KEY works identically across separate signing/verifying steps
+    monkeypatch.setenv("HEMOLINK_SECRET_KEY", "fixed-test-production-secret-key")
+    tok = auth_tokens.create_access_token(user_id=99, role="Blood Donor")
+    decoded = auth_tokens.verify_access_token(tok)
+    assert decoded is not None and decoded["uid"] == 99 and decoded["role"] == "Blood Donor"
 
     from api.index import app as vercel_app
     from backend.main import FRONTEND_DIST, app
 
-    # Simulate serverless call without ASGI lifespan context manager
+    # Simulate Vercel serverless rewrite (/api/index?__vercel_path=...) without ASGI lifespan context manager
     cold_client = TestClient(vercel_app)
-    assert cold_client.get("/api/health").status_code == 200
-    assert cold_client.post("/api/auth/demo-login", json={"phone": "+919845011101"}).status_code == 200
+    assert cold_client.get("/api/index?__vercel_path=health").status_code == 200
+    assert cold_client.get("/api/index?__vercel_path=meta").status_code == 200
+
+    demo_login_res = cold_client.post("/api/index?__vercel_path=auth/demo-login", json={"phone": "+919845011101"})
+    assert demo_login_res.status_code == 200
+    demo_token = demo_login_res.json()["token"]
+
+    me_res = cold_client.get("/api/index?__vercel_path=auth/me", headers={"Authorization": f"Bearer {demo_token}"})
+    assert me_res.status_code == 200
+    assert me_res.json()["user"]["phone"] == "+919845011101"
+
+    otp_req_res = cold_client.post("/api/index?__vercel_path=auth/otp/request", json={"phone": "+919845011101"})
+    assert otp_req_res.status_code == 200
+    otp_payload = otp_req_res.json()
+    otp_ver_res = cold_client.post(
+        "/api/index?__vercel_path=auth/otp/verify",
+        json={"phone": "+919845011101", "code": otp_payload["demo_otp_code"], "otp_token": otp_payload["otp_token"]},
+    )
+    assert otp_ver_res.status_code == 200
+    assert otp_ver_res.json()["verified"] is True
+
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.delenv("HEMOLINK_SECRET_KEY", raising=False)
 
     with TestClient(app) as client:
         if FRONTEND_DIST.exists():
