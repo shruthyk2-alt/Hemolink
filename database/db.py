@@ -1,13 +1,19 @@
 """
-SQLite connection helper and schema initialization for LIFELINK.
+Database connection helper and schema initialization for HEMOLINK.
+Supports SQLite (default for local development, Render persistent disk, and tests)
+and PostgreSQL via DATABASE_URL / POSTGRES_URL (for persistent Vercel deployments).
 """
 
+import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Any, Iterator, List, Optional, Sequence
 
+import config
 from config import DB_PATH
 
 
@@ -16,8 +22,165 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
-    """Open a SQLite connection with WAL mode, busy timeout, row factory, and foreign keys."""
+def active_database_url(db_path: Optional[Path] = None) -> str:
+    """Return PostgreSQL URL if configured and no explicit SQLite db_path override was passed."""
+    if db_path is not None:
+        return ""
+    return config.get_database_url() or (config.DATABASE_URL or "").strip()
+
+
+def is_postgres(db_path: Optional[Path] = None) -> bool:
+    return bool(active_database_url(db_path))
+
+
+def _normalize_pg_val(val: Any) -> Any:
+    if isinstance(val, Decimal):
+        return int(val) if val == int(val) else float(val)
+    return val
+
+
+class _PgRow(dict):
+    """Row mapping supporting both row['column'] and row[index] access cleanly."""
+
+    def __init__(self, data: dict):
+        super().__init__({k: _normalize_pg_val(v) for k, v in data.items()})
+        self._values = list(self.values())
+
+    def __getitem__(self, key: Any) -> Any:
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class _PgCursorWrapper:
+    def __init__(self, rows: Optional[List[_PgRow]] = None, lastrowid: Optional[int] = None):
+        self._rows = rows or []
+        self._idx = 0
+        self.lastrowid = lastrowid
+
+    def fetchone(self) -> Optional[_PgRow]:
+        if self._idx >= len(self._rows):
+            return None
+        row = self._rows[self._idx]
+        self._idx += 1
+        return row
+
+    def fetchall(self) -> List[_PgRow]:
+        rest = self._rows[self._idx :]
+        self._idx = len(self._rows)
+        return rest
+
+
+def _convert_qmark_to_pyformat(sql: str, has_params: bool) -> str:
+    """Convert SQLite '?' placeholders outside single-quoted literals to psycopg '%s'."""
+    out: List[str] = []
+    in_single = False
+    i = 0
+    n = len(sql)
+    while i < n:
+        ch = sql[i]
+        if ch == "'":
+            if in_single and i + 1 < n and sql[i + 1] == "'":
+                out.append("''")
+                i += 2
+                continue
+            in_single = not in_single
+            out.append(ch)
+        elif ch == "%" and has_params:
+            out.append("%%")
+        elif ch == "?" and not in_single:
+            out.append("%s")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _sqlite_to_postgres_ddl(ddl: str) -> str:
+    converted = ddl.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+    converted = re.sub(r"\bREAL\b", "DOUBLE PRECISION", converted)
+    return converted
+
+
+class _PgConnWrapper:
+    """Thin transactional wrapper presenting a sqlite3.Connection-compatible interface over psycopg."""
+
+    dialect = "postgres"
+
+    def __init__(self, raw_conn: Any):
+        self._conn = raw_conn
+        self._last_insert_id: Optional[int] = None
+
+    def execute(self, sql: str, params: Optional[Sequence[Any]] = None) -> _PgCursorWrapper:
+        stripped = sql.strip()
+        lowered = stripped.lower()
+
+        if lowered.startswith("select last_insert_rowid()"):
+            return _PgCursorWrapper([_PgRow({"last_insert_rowid": self._last_insert_id})])
+
+        param_tuple = tuple(params) if params is not None else ()
+        has_params = len(param_tuple) > 0
+        pg_sql = _convert_qmark_to_pyformat(stripped, has_params=has_params)
+
+        insert_match = re.match(r"^insert\s+into\s+([A-Za-z_][A-Za-z0-9_]*)\b", lowered)
+        returning_col: Optional[str] = None
+        if insert_match and " returning " not in f" {lowered} ":
+            tbl = insert_match.group(1)
+            returning_col = "user_id" if tbl == "aftercare_preferences" else "id"
+            pg_sql = f"{pg_sql.rstrip(';')} RETURNING {returning_col}"
+
+        cur = self._conn.cursor()
+        try:
+            if has_params:
+                cur.execute(pg_sql, param_tuple)
+            else:
+                cur.execute(pg_sql)
+
+            last_id: Optional[int] = None
+            rows: List[_PgRow] = []
+            if cur.description is not None:
+                raw_rows = cur.fetchall()
+                if returning_col:
+                    if raw_rows:
+                        last_id = int(raw_rows[0][returning_col])
+                        self._last_insert_id = last_id
+                else:
+                    rows = [_PgRow(r) for r in raw_rows]
+            return _PgCursorWrapper(rows=rows, lastrowid=last_id)
+        finally:
+            cur.close()
+
+    def executescript(self, sql_script: str) -> None:
+        pg_ddl = _sqlite_to_postgres_ddl(sql_script)
+        for stmt in pg_ddl.split(";"):
+            clean = stmt.strip()
+            if clean:
+                self.execute(clean)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def _open_postgres_connection(db_url: str) -> _PgConnWrapper:
+    import psycopg
+    from psycopg.rows import dict_row
+
+    raw_conn = psycopg.connect(db_url, row_factory=dict_row, connect_timeout=10)
+    return _PgConnWrapper(raw_conn)
+
+
+def get_connection(db_path: Optional[Path] = None) -> Any:
+    """Open a PostgreSQL connection (when DATABASE_URL is configured) or SQLite connection."""
+    pg_url = active_database_url(db_path)
+    if pg_url:
+        return _open_postgres_connection(pg_url)
+
     target = Path(db_path) if db_path else DB_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), check_same_thread=False, timeout=15.0)
@@ -32,8 +195,8 @@ def get_connection(db_path: Optional[Path] = None) -> sqlite3.Connection:
 
 
 @contextmanager
-def db_session(db_path: Optional[Path] = None) -> Iterator[sqlite3.Connection]:
-    """Context manager yielding a transactional SQLite connection."""
+def db_session(db_path: Optional[Path] = None) -> Iterator[Any]:
+    """Context manager yielding a transactional database connection."""
     conn = get_connection(db_path)
     try:
         yield conn
@@ -406,12 +569,22 @@ CREATE INDEX IF NOT EXISTS idx_community_posts_created ON community_posts (creat
 """
 
 
-def _column_exists(conn: sqlite3.Connection, table: str, column: str) -> bool:
+def _column_exists(conn: Any, table: str, column: str) -> bool:
+    if getattr(conn, "dialect", "sqlite") == "postgres":
+        rows = conn.execute(
+            """
+            SELECT column_name AS name
+            FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = ?
+            """,
+            (table,),
+        ).fetchall()
+        return any(r["name"] == column for r in rows)
     rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
     return any(r["name"] == column for r in rows)
 
 
-def run_migrations(conn: sqlite3.Connection) -> None:
+def run_migrations(conn: Any) -> None:
     """Apply additive, non-destructive schema migrations on existing databases."""
     migrations = [
         ("users", "notifications_paused", "ALTER TABLE users ADD COLUMN notifications_paused INTEGER NOT NULL DEFAULT 0"),
@@ -436,7 +609,9 @@ def run_migrations(conn: sqlite3.Connection) -> None:
 
 
 def init_db(db_path: Optional[Path] = None) -> None:
-    """Create all SQLite tables, indexes, and run additive migrations."""
+    """Create all tables, indexes, and run additive migrations on SQLite or PostgreSQL."""
     with db_session(db_path) as conn:
+        if getattr(conn, "dialect", "sqlite") == "postgres":
+            conn.execute("SELECT pg_advisory_xact_lock(842535)")
         conn.executescript(SCHEMA_SQL)
         run_migrations(conn)

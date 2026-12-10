@@ -986,5 +986,116 @@ def test_any_phone_number_demo_otp_and_name_login(tmp_path: Path, monkeypatch) -
         assert stateless_ver.json()["verified"] is True
 
 
+def test_postgres_database_url_adapter_and_seed_idempotency(tmp_path: Path, monkeypatch) -> None:
+    import re as _re
+    import sqlite3 as _sqlite3
+    from decimal import Decimal
+    import config
+    import database.db as db_mod
+    from database.seed import seed_demo_data
+
+    # 1. URL normalization & explicit SQLite db_path isolation
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@host:5432/hemolink")
+    assert config.get_database_url() == "postgresql://user:pass@host:5432/hemolink"
+    assert db_mod.is_postgres(None) is True
+    assert db_mod.is_postgres(tmp_path / "explicit.db") is False
+
+    # 2. Placeholder & DDL conversion helpers
+    q_sql = db_mod._convert_qmark_to_pyformat(
+        "SELECT * FROM users WHERE notes = 'What?' AND full_name LIKE ? AND phone = ?",
+        has_params=True,
+    )
+    assert q_sql == "SELECT * FROM users WHERE notes = 'What?' AND full_name LIKE %s AND phone = %s"
+
+    pg_ddl = db_mod._sqlite_to_postgres_ddl(db_mod.SCHEMA_SQL)
+    assert "SERIAL PRIMARY KEY" in pg_ddl
+    assert "AUTOINCREMENT" not in pg_ddl
+    assert "DOUBLE PRECISION" in pg_ddl
+
+    # 3. _PgRow decimal normalization + dict/index access
+    pg_row = db_mod._PgRow({"id": 7, "total": Decimal("25"), "ratio": Decimal("1.5")})
+    assert pg_row["id"] == 7
+    assert pg_row[0] == 7
+    assert pg_row["total"] == 25 and isinstance(pg_row["total"], int)
+    assert dict(pg_row)["ratio"] == 1.5
+
+    # 4. Simulated psycopg connection verifying full init_db + idempotent seed_demo_data flow
+    backed_sqlite = _sqlite3.connect(str(tmp_path / "pg_sim.db"))
+    backed_sqlite.row_factory = _sqlite3.Row
+
+    class _FakePgCursor:
+        def __init__(self, inner_conn):
+            self._inner = inner_conn
+            self.description = None
+            self._rows = []
+
+        def execute(self, sql, params=None):
+            s = sql.strip()
+            low = s.lower()
+            if low.startswith("select pg_advisory_xact_lock"):
+                self.description = None
+                self._rows = []
+                return
+            if "information_schema.columns" in low:
+                tbl = params[0]
+                cols = self._inner.execute(f"PRAGMA table_info({tbl})").fetchall()
+                self.description = [("name",)]
+                self._rows = [{"name": c["name"]} for c in cols]
+                return
+
+            exec_sql = s.replace("SERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT")
+            exec_sql = exec_sql.replace("%%", "%").replace("%s", "?")
+            ret_match = _re.search(r"\s+RETURNING\s+([A-Za-z_]+)\s*$", exec_sql, _re.IGNORECASE)
+            ret_col = None
+            if ret_match:
+                ret_col = ret_match.group(1)
+                exec_sql = exec_sql[: ret_match.start()]
+
+            cur = self._inner.execute(exec_sql, params or ())
+            if ret_col:
+                self.description = [(ret_col,)]
+                self._rows = [{ret_col: cur.lastrowid}]
+            elif cur.description is not None:
+                self.description = cur.description
+                self._rows = [dict(r) for r in cur.fetchall()]
+            else:
+                self.description = None
+                self._rows = []
+
+        def fetchall(self):
+            return list(self._rows)
+
+        def close(self):
+            pass
+
+    class _FakeRawPgConn:
+        def __init__(self, inner_conn):
+            self._inner = inner_conn
+
+        def cursor(self):
+            return _FakePgCursor(self._inner)
+
+        def commit(self):
+            self._inner.commit()
+
+        def rollback(self):
+            self._inner.rollback()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(db_mod, "_open_postgres_connection", lambda _url: db_mod._PgConnWrapper(_FakeRawPgConn(backed_sqlite)))
+
+    seed_demo_data()
+    users_count_1 = backed_sqlite.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    seed_demo_data()
+    users_count_2 = backed_sqlite.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    assert users_count_1 > 0 and users_count_1 == users_count_2
+
+    backed_sqlite.close()
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+
+
+
 
 

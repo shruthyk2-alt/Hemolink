@@ -29,6 +29,8 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
     """Populate database with realistic demo records if database is currently empty."""
     init_db(db_path)
     with db_session(db_path) as conn:
+        if getattr(conn, "dialect", "sqlite") == "postgres":
+            conn.execute("SELECT pg_advisory_xact_lock(842536)")
         existing_users = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
         if existing_users > 0:
             return
@@ -37,44 +39,44 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
         demo_pw_hash = hash_password("Lifelink@2026")
 
         # 1. Core demo accounts (Admin, Requester, Verified Hospital, Pending Blood Bank)
-        conn.execute(
+        admin_cur = conn.execute(
             """
             INSERT INTO users (full_name, email, phone, password_hash, role, is_active, is_demo, created_at)
             VALUES (?, ?, ?, ?, 'Admin', 1, 1, ?)
             """,
             ("Dr. Kavitha Rao (Admin)", "admin@lifelink.demo", "+919800000001", demo_pw_hash, now),
         )
-        admin_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        admin_id = int(admin_cur.lastrowid)
 
-        conn.execute(
+        req_cur = conn.execute(
             """
             INSERT INTO users (full_name, email, phone, password_hash, role, is_active, is_demo, created_at)
             VALUES (?, ?, ?, ?, 'Blood Requester', 1, 1, ?)
             """,
             ("Ananya Sharma (Requester)", "requester@lifelink.demo", "+919800000002", demo_pw_hash, now),
         )
-        requester_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        requester_id = int(req_cur.lastrowid)
 
-        conn.execute(
+        ram_cur = conn.execute(
             """
             INSERT INTO users (full_name, email, phone, password_hash, role, is_active, is_demo, created_at)
             VALUES (?, ?, ?, ?, 'Hospital / Blood Bank', 1, 1, ?)
             """,
             ("Ramaiah Memorial Blood Centre", "ramaiah@lifelink.demo", "+918040502999", demo_pw_hash, now),
         )
-        ramaiah_user_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        ramaiah_user_id = int(ram_cur.lastrowid)
 
-        conn.execute(
+        pend_cur = conn.execute(
             """
             INSERT INTO users (full_name, email, phone, password_hash, role, is_active, is_demo, created_at)
             VALUES (?, ?, ?, ?, 'Hospital / Blood Bank', 1, 1, ?)
             """,
             ("Metro Community Blood Hub (Pending)", "pendingbank@lifelink.demo", "+918040509111", demo_pw_hash, now),
         )
-        pending_bank_user_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        pending_bank_user_id = int(pend_cur.lastrowid)
 
         # Institutional profiles
-        conn.execute(
+        ram_h_cur = conn.execute(
             """
             INSERT INTO hospitals (
                 user_id, institution_name, institution_type, license_number,
@@ -86,9 +88,9 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
             """,
             (ramaiah_user_id, admin_id, now, now),
         )
-        ramaiah_hosp_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        ramaiah_hosp_id = int(ram_h_cur.lastrowid)
 
-        conn.execute(
+        pend_h_cur = conn.execute(
             """
             INSERT INTO hospitals (
                 user_id, institution_name, institution_type, license_number,
@@ -100,7 +102,7 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
             """,
             (pending_bank_user_id, now),
         )
-        pending_hosp_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        pending_hosp_id = int(pend_h_cur.lastrowid)
 
         # 2. Registered Blood Banks in Bengaluru
         blood_banks_seed = [
@@ -237,16 +239,16 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
             name, email, phone, bg, area, lat, lon, avail, last_don,
             consent_disc, consent_contact, n_app, n_sms, verified, total_don
         ) in donors_seed:
-            conn.execute(
+            u_cur = conn.execute(
                 """
                 INSERT INTO users (full_name, email, phone, password_hash, role, is_active, is_demo, created_at)
                 VALUES (?, ?, ?, ?, 'Blood Donor', 1, 1, ?)
                 """,
                 (name, email, phone, demo_pw_hash, now),
             )
-            u_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+            u_id = int(u_cur.lastrowid)
             approx_lat, approx_lon = obfuscate_coordinates(lat, lon, email, jitter_meters=180.0)
-            conn.execute(
+            d_cur = conn.execute(
                 """
                 INSERT INTO donors (
                     user_id, blood_group, area_name, approx_lat, approx_lon,
@@ -260,7 +262,7 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
                     consent_disc, consent_contact, n_app, n_sms, verified, total_don, now
                 ),
             )
-            d_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+            d_id = int(d_cur.lastrowid)
             donor_ids[email] = d_id
             donor_user_ids[email] = u_id
 
@@ -311,7 +313,7 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
         )
 
         # 4. Primary Sample Scenario: Patient at Ramaiah Memorial Hospital requires B-positive (B+) blood
-        conn.execute(
+        req1_cur = conn.execute(
             """
             INSERT INTO blood_requests (
                 requester_user_id, hospital_id, patient_reference, hospital_name,
@@ -333,7 +335,7 @@ def seed_demo_data(db_path: Optional[Path] = None) -> None:
             """,
             (requester_id, ramaiah_hosp_id, _hours_ago_iso(1), ramaiah_hosp_id, _hours_ago_iso(1), now),
         )
-        req_id = int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+        req_id = int(req1_cur.lastrowid)
 
         # Second sample request (Fulfilled historical example for analytics/tracking)
         conn.execute(

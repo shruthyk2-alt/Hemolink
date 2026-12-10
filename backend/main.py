@@ -122,7 +122,8 @@ _INITIALIZED_DB_PATHS: set[str] = set()
 
 
 def _ensure_db_initialized() -> None:
-    key = str(_db_mod.DB_PATH)
+    pg_url = _db_mod.active_database_url()
+    key = f"pg:{pg_url}" if pg_url else f"sqlite:{_db_mod.DB_PATH}"
     if key not in _INITIALIZED_DB_PATHS:
         seed_demo_data()
         _INITIALIZED_DB_PATHS.add(key)

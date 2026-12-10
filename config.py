@@ -33,6 +33,22 @@ DB_PATH = Path(
     or str(WRITABLE_DATA_DIR / "lifelink.db")
 )
 
+
+def get_database_url() -> str:
+    """Return normalized PostgreSQL URL from environment when configured for hosted persistence."""
+    raw = (
+        os.getenv("DATABASE_URL")
+        or os.getenv("POSTGRES_URL")
+        or os.getenv("POSTGRES_PRISMA_URL")
+        or ""
+    ).strip()
+    if raw.startswith("postgres://"):
+        raw = "postgresql://" + raw[len("postgres://"):]
+    return raw
+
+
+DATABASE_URL = get_database_url()
+
 APP_NAME = "HEMOLINK"
 APP_TAGLINE = "Connecting Lives, One Donation at a Time."
 

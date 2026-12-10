@@ -210,8 +210,8 @@ def get_community_impact(db_path: Optional[Path] = None, limit: int = 15) -> Dic
             LEFT JOIN credit_ledger cl ON cl.user_id = u.id
             WHERE u.role IN ('Blood Donor', 'Blood Requester')
               AND (d.consent_discovery IS NULL OR d.consent_discovery = 1)
-            GROUP BY u.id
-            HAVING total_points > 0
+            GROUP BY u.id, u.full_name, u.is_demo, d.blood_group, d.total_donations
+            HAVING COALESCE(SUM(cl.points), 0) > 0
             ORDER BY total_points DESC, total_donations DESC, u.full_name ASC
             LIMIT ?
             """,
