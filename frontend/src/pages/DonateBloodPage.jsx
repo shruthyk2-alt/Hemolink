@@ -231,9 +231,23 @@ export default function DonateBloodPage() {
             </div>
           ) : viewMode === 'map' ? (
             <div className="card">
-              <LeafletMap bloodBanks={centres} showCenterPin={false} height={380} />
-              <div style={{ fontSize: '0.82rem', color: 'var(--muted)', marginTop: 8 }}>
-                Switch back to List view to tap and select a centre.
+              <LeafletMap bloodBanks={centres} showCenterPin={false} height={340} />
+              <div style={{ marginTop: 12 }}>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, marginBottom: 8 }}>
+                  Tap a centre below to continue:
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {centres.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`btn btn-sm ${selectedCentre?.id === c.id ? 'btn-primary' : ''}`}
+                      onClick={() => handleChooseCentre(c)}
+                    >
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           ) : (

@@ -160,12 +160,6 @@ export default function MorePage() {
                   onClick={() => navigate('/my-donations')}
                 />
                 <MenuRow
-                  icon={Award}
-                  title="My HemoPoints & Certificates"
-                  subtitle="View recognition badges, download or print PDF certificate"
-                  onClick={() => navigate('/community')}
-                />
-                <MenuRow
                   icon={Shield}
                   title="Donor Privacy & Deferral Controls"
                   subtitle="Manage phone consent, discovery radius, and deferral status"
@@ -173,6 +167,12 @@ export default function MorePage() {
                 />
               </>
             )}
+            <MenuRow
+              icon={Award}
+              title="Community Photos, HemoPoints & Certificates"
+              subtitle="Share donation photos, view HemoPoints badges, download or print PDF certificate"
+              onClick={() => navigate('/community')}
+            />
             <MenuRow
               icon={UserCog}
               title="Profile & Account Controls"
@@ -218,26 +218,6 @@ export default function MorePage() {
         </div>
 
         {user && (
-        <div className="card card-accent">
-          <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', marginBottom: 8 }}>
-            Switch Journey (Same Account)
-          </div>
-          {switchError && <div className="banner-error">{switchError}</div>}
-          <MenuRow
-            icon={Repeat}
-            title={isDonor ? 'Switch to Blood Requester' : 'Switch to Voluntary Donor'}
-            subtitle={
-              isDonor
-                ? 'Need blood for someone? Access request & donor search using this phone account.'
-                : 'Want to donate blood too? Access donor booking, nearby needs & aftercare.'
-            }
-            badge={<span className="badge badge-red">{switchBusy ? 'Switching...' : 'Switch'}</span>}
-            onClick={handleSwitchJourney}
-          />
-        </div>
-      )}
-
-      {user && (
           <button
             type="button"
             className="btn btn-block"

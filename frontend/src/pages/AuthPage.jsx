@@ -386,7 +386,7 @@ export default function AuthPage() {
           </p>
 
           <form onSubmit={handleSendOtp} noValidate>
-            <div className="form-grid" style={{ gridTemplateColumns: '160px 1fr' }}>
+            <div className="phone-input-grid">
               <div className="field">
                 <label htmlFor="country-code">Country Code</label>
                 <select
