@@ -3,23 +3,43 @@ import { api, getToken, setToken } from '../api/client';
 
 const AuthContext = createContext(null);
 
+const FALLBACK_META = {
+  app_name: 'HEMOLINK',
+  tagline: 'Connecting Lives, One Donation at a Time.',
+  user_roles: ['Blood Requester', 'Blood Donor'],
+  blood_groups: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'],
+  blood_components: ['Whole Blood / RBC', 'Plasma', 'Platelets'],
+  radius_options_km: [1, 3, 5, 10, 15],
+  urgency_levels: ['Critical (Immediate)', 'Urgent (Within 4 hrs)', 'Standard (Within 24 hrs)'],
+};
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [meta, setMeta] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [meta, setMeta] = useState(FALLBACK_META);
+  // Only block initial render briefly when restoring an existing signed-in session token
+  const [loading, setLoading] = useState(() => Boolean(getToken()));
 
   const loadInitial = async () => {
+    api
+      .getMeta()
+      .then((metaData) => setMeta(metaData))
+      .catch(() => {});
+
+    const existingToken = getToken();
+    if (!existingToken) {
+      setLoading(false);
+      return;
+    }
+
+    const timeoutId = setTimeout(() => setLoading(false), 6000);
     try {
-      const metaData = await api.getMeta();
-      setMeta(metaData);
-      if (getToken()) {
-        const me = await api.me();
-        setUser(me.user);
-      }
+      const me = await api.me();
+      setUser(me.user);
     } catch {
       setToken(null);
       setUser(null);
     } finally {
+      clearTimeout(timeoutId);
       setLoading(false);
     }
   };
@@ -30,6 +50,13 @@ export function AuthProvider({ children }) {
 
   const login = async (email, password) => {
     const res = await api.login(email, password);
+    setToken(res.token);
+    setUser(res.user);
+    return res.user;
+  };
+
+  const demoLogin = async (phone) => {
+    const res = await api.demoLogin(phone);
     setToken(res.token);
     setUser(res.user);
     return res.user;
@@ -103,6 +130,7 @@ export function AuthProvider({ children }) {
         meta,
         loading,
         login,
+        demoLogin,
         verifyOtpAndSignIn,
         registerWithPhone,
         recoverAccount,

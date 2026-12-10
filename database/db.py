@@ -201,6 +201,7 @@ CREATE TABLE IF NOT EXISTS donation_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     donor_id INTEGER NOT NULL,
     request_id INTEGER,
+    appointment_id INTEGER,
     hospital_name TEXT NOT NULL,
     blood_group TEXT NOT NULL,
     component TEXT NOT NULL DEFAULT 'Whole Blood / RBC',
@@ -329,6 +330,24 @@ CREATE TABLE IF NOT EXISTS aftercare_symptoms (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS aftercare_followups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    donation_id INTEGER,
+    hospital_name TEXT NOT NULL,
+    hospital_phone TEXT,
+    trigger_reason TEXT NOT NULL,
+    symptom_summary TEXT,
+    status TEXT NOT NULL DEFAULT 'Pending Hospital Callback' CHECK (
+        status IN ('Pending Hospital Callback', 'Confirmed — Donor Doing Well', 'Urgent Attention Advised')
+    ),
+    donor_status_note TEXT,
+    call_confirmed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS donation_appointments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     donor_id INTEGER NOT NULL,
@@ -364,10 +383,26 @@ CREATE TABLE IF NOT EXISTS certificates (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS community_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    donor_id INTEGER,
+    donation_id INTEGER,
+    caption TEXT NOT NULL,
+    centre_name TEXT,
+    image_data TEXT NOT NULL,
+    image_mime TEXT NOT NULL DEFAULT 'image/jpeg',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (donor_id) REFERENCES donors(id) ON DELETE SET NULL,
+    FOREIGN KEY (donation_id) REFERENCES donation_history(id) ON DELETE SET NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_otp_phone ON otp_sessions (phone, created_at);
 CREATE INDEX IF NOT EXISTS idx_aftercare_user ON aftercare_symptoms (user_id, reported_at);
 CREATE INDEX IF NOT EXISTS idx_appt_donor ON donation_appointments (donor_id, preferred_date);
 CREATE INDEX IF NOT EXISTS idx_cert_ref ON certificates (certificate_ref);
+CREATE INDEX IF NOT EXISTS idx_community_posts_created ON community_posts (created_at DESC);
 """
 
 
@@ -389,6 +424,7 @@ def run_migrations(conn: sqlite3.Connection) -> None:
         ("blood_requests", "expires_at", "ALTER TABLE blood_requests ADD COLUMN expires_at TEXT"),
         ("blood_requests", "closed_reason", "ALTER TABLE blood_requests ADD COLUMN closed_reason TEXT"),
         ("credit_ledger", "request_id", "ALTER TABLE credit_ledger ADD COLUMN request_id INTEGER"),
+        ("donation_history", "appointment_id", "ALTER TABLE donation_history ADD COLUMN appointment_id INTEGER"),
     ]
     for table, col, sql in migrations:
         if not _column_exists(conn, table, col):

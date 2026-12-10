@@ -26,8 +26,8 @@ const COUNTRY_CODES = [
 ];
 
 const DEMO_ACCOUNTS = [
-  { label: 'Blood Requester Demo (Ananya)', email: 'requester@lifelink.demo', target: '/dashboard' },
-  { label: 'Voluntary Donor Demo (Rohan, B+)', email: 'donor@lifelink.demo', target: '/donor-dashboard' },
+  { label: 'Blood Requester Demo (Ananya)', phoneDisplay: '+91 98000 00002', phone: '+919800000002', target: '/dashboard' },
+  { label: 'Voluntary Donor Demo (Rohan, B+)', phoneDisplay: '+91 98450 11101', phone: '+919845011101', target: '/donor-dashboard' },
 ];
 
 function formatPhoneDisplay(countryCode, digits) {
@@ -42,7 +42,7 @@ export default function AuthPage() {
   const {
     user,
     meta,
-    login,
+    demoLogin,
     verifyOtpAndSignIn,
     registerWithPhone,
     recoverAccount,
@@ -59,7 +59,7 @@ export default function AuthPage() {
   const [stage, setStage] = useState(activateDonorMode ? 'profile' : 'phone');
   const [existingPendingUser, setExistingPendingUser] = useState(null);
   const [isRecovery, setIsRecovery] = useState(false);
-  const [showAdvancedSignIn, setShowAdvancedSignIn] = useState(false);
+  const [showDemoPanel, setShowDemoPanel] = useState(searchParams.get('demo') === '1');
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,13 +71,12 @@ export default function AuthPage() {
   const otpRefs = useRef([]);
   const [otpMeta, setOtpMeta] = useState(null);
   const [cooldown, setCooldown] = useState(0);
-  const [newRecoveryPw, setNewRecoveryPw] = useState('');
 
   // Post-OTP role selection & profile setup state (ONLY after OTP verification)
   const [role, setRole] = useState(activateDonorMode ? 'Blood Donor' : 'Blood Donor');
   const [profileStep, setProfileStep] = useState(1);
   const [fullName, setFullName] = useState(user?.full_name || '');
-  const [email, setEmail] = useState(user?.email && !user.email.endsWith('.local') ? user.email : '');
+  const [email, setEmail] = useState('');
 
   // Donor profile fields
   const locMap = meta?.bengaluru_locations || {};
@@ -90,10 +89,6 @@ export default function AuthPage() {
   const [isAvailable, setIsAvailable] = useState(true);
   const [consentDiscovery, setConsentDiscovery] = useState(true);
   const [consentContactShare, setConsentContactShare] = useState(false);
-
-  // Optional Email/Demo login
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -226,7 +221,7 @@ export default function AuthPage() {
         const u = await recoverAccount({
           phone: fullPhone,
           otp_code: otpCode,
-          new_password: newRecoveryPw || null,
+          new_password: null,
         });
         routeByRole(u);
         return;
@@ -331,22 +326,8 @@ export default function AuthPage() {
     setError('');
     setBusy(true);
     try {
-      await login(demo.email, 'Lifelink@2026');
+      await demoLogin(demo.phone);
       navigate(demo.target);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleEmailLogin = async (e) => {
-    e.preventDefault();
-    setError('');
-    setBusy(true);
-    try {
-      const u = await login(loginEmail, loginPassword);
-      routeByRole(u);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -394,7 +375,7 @@ export default function AuthPage() {
 
       {/* STAGE 1: PHONE NUMBER AUTHENTICATION */}
       {stage === 'phone' && (
-        <div className="card" style={{ borderTop: '4px solid var(--primary)' }}>
+        <div className="card card-editorial">
           <h1 style={{ marginTop: 0, marginBottom: 6, fontSize: '1.45rem' }}>
             {isRecovery ? 'Recover Your Account' : 'Continue with Phone Number'}
           </h1>
@@ -461,57 +442,36 @@ export default function AuthPage() {
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setShowAdvancedSignIn((v) => !v)}
+              onClick={() => setShowDemoPanel((v) => !v)}
             >
-              Demo / Email Sign-In {showAdvancedSignIn ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              Try Demo Accounts {showDemoPanel ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             </button>
           </div>
 
-          {showAdvancedSignIn && (
+          {showDemoPanel && (
             <div className="disclosure-panel" style={{ marginTop: 14 }}>
               <div style={{ fontSize: '0.84rem', marginBottom: 10 }}>
-                <strong>Quick Demo Access:</strong> Pre-seeded demo profiles (Password: <code>Lifelink@2026</code>).
+                <strong>1-Tap Demo Access (Phone Only — No Email Needed):</strong> Sign in directly as a pre-seeded demo
+                profile, or enter its mobile number above to test the 6-digit OTP flow.
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {DEMO_ACCOUNTS.map((d) => (
                   <button
-                    key={d.email}
+                    key={d.phone}
                     type="button"
                     className="menu-row"
-                    style={{ minHeight: 44, padding: '8px 14px' }}
+                    style={{ minHeight: 48, padding: '10px 14px' }}
                     disabled={busy}
                     onClick={() => handleDemoLogin(d)}
                   >
-                    <span style={{ fontSize: '0.88rem', fontWeight: 600 }}>{d.label}</span>
+                    <div>
+                      <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>{d.label}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Phone: {d.phoneDisplay}</div>
+                    </div>
                     <span className="badge badge-red">Open Demo</span>
                   </button>
                 ))}
               </div>
-
-              <form onSubmit={handleEmailLogin}>
-                <div style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: 8 }}>Email & Password Sign-In</div>
-                <div className="form-grid">
-                  <input
-                    className="input"
-                    type="email"
-                    required
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="Email"
-                  />
-                  <input
-                    className="input"
-                    type="password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Password"
-                  />
-                </div>
-                <button className="btn btn-sm" type="submit" disabled={busy} style={{ marginTop: 8 }}>
-                  Sign In with Email
-                </button>
-              </form>
             </div>
           )}
         </div>
@@ -519,7 +479,7 @@ export default function AuthPage() {
 
       {/* STAGE 2: SEPARATE 6-BOX OTP VERIFICATION SCREEN */}
       {stage === 'otp' && (
-        <div className="card" style={{ borderTop: '4px solid var(--primary)' }}>
+        <div className="card card-editorial">
           <button
             type="button"
             className="btn btn-sm"
@@ -574,21 +534,6 @@ export default function AuthPage() {
               ))}
             </div>
 
-            {isRecovery && (
-              <div className="field">
-                <label htmlFor="recovery-pw">Optional New Backup Password</label>
-                <input
-                  id="recovery-pw"
-                  className="input"
-                  type="password"
-                  minLength={6}
-                  value={newRecoveryPw}
-                  onChange={(e) => setNewRecoveryPw(e.target.value)}
-                  placeholder="Leave blank to sign in directly"
-                />
-              </div>
-            )}
-
             <button
               className="btn btn-primary btn-lg btn-block"
               type="submit"
@@ -616,7 +561,7 @@ export default function AuthPage() {
 
       {/* STAGE 3: ROLE SELECTION ONLY AFTER SUCCESSFUL OTP VERIFICATION */}
       {stage === 'role' && (
-        <div className="card" style={{ borderTop: '4px solid var(--primary)' }}>
+        <div className="card card-editorial">
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--success)', fontWeight: 700, fontSize: '0.86rem', marginBottom: 8 }}>
             <CheckCircle2 size={17} /> Verified {formatPhoneDisplay(countryCode, cleanDigits)}
           </div>
@@ -688,7 +633,7 @@ export default function AuthPage() {
 
       {/* STAGE 4: GUIDED PROFILE COMPLETION AFTER ROLE SELECTION */}
       {stage === 'profile' && (
-        <div className="card" style={{ borderTop: '4px solid var(--primary)' }}>
+        <div className="card card-editorial">
           <div className="wizard-steps">
             <div className="wizard-step-bar done" />
             {role === 'Blood Donor' && (
@@ -725,13 +670,13 @@ export default function AuthPage() {
                   />
                 </div>
                 <div className="field">
-                  <label>Email Address (optional)</label>
+                  <label>Email Address (optional — phone number is enough)</label>
                   <input
                     className="input"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
+                    placeholder="Optional — leave blank to skip"
                   />
                 </div>
               </>

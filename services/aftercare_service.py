@@ -184,8 +184,80 @@ def compute_eligibility_estimate(
     }
 
 
+def _resolve_collecting_hospital(conn, user_id: int, donation_id: Optional[int] = None) -> Dict[str, Any]:
+    """Find the hospital or donation centre that collected the donor's blood, along with its contact phone."""
+    donor = conn.execute("SELECT id FROM donors WHERE user_id = ?", (user_id,)).fetchone()
+    hospital_name = None
+    donation_date = None
+    resolved_donation_id = donation_id
+
+    if donor:
+        if donation_id:
+            don = conn.execute(
+                "SELECT id, hospital_name, donation_date FROM donation_history WHERE id = ? AND donor_id = ?",
+                (donation_id, donor["id"]),
+            ).fetchone()
+        else:
+            don = conn.execute(
+                "SELECT id, hospital_name, donation_date FROM donation_history WHERE donor_id = ? ORDER BY donation_date DESC, id DESC LIMIT 1",
+                (donor["id"],),
+            ).fetchone()
+        if don:
+            resolved_donation_id = don["id"]
+            hospital_name = don["hospital_name"]
+            donation_date = don["donation_date"]
+        else:
+            appt = conn.execute(
+                """
+                SELECT centre_id, centre_name, preferred_date
+                FROM donation_appointments
+                WHERE user_id = ? AND status IN ('Completed', 'Confirmed', 'Pending confirmation')
+                ORDER BY id DESC LIMIT 1
+                """,
+                (user_id,),
+            ).fetchone()
+            if appt:
+                hospital_name = appt["centre_name"]
+                donation_date = appt["preferred_date"]
+
+    hospital_phone = None
+    address = None
+    if hospital_name:
+        bb = conn.execute(
+            "SELECT name, contact_phone, address FROM blood_banks WHERE LOWER(name) LIKE ? ORDER BY is_verified DESC LIMIT 1",
+            (f"%{hospital_name.split('(')[0].strip().lower()}%",),
+        ).fetchone()
+        if not bb:
+            bb = conn.execute(
+                "SELECT institution_name AS name, contact_phone, address FROM hospitals WHERE LOWER(institution_name) LIKE ? ORDER BY is_verified DESC LIMIT 1",
+                (f"%{hospital_name.split('(')[0].strip().lower()}%",),
+            ).fetchone()
+        if bb:
+            hospital_phone = bb["contact_phone"]
+            address = bb["address"]
+
+    if not hospital_name:
+        bb_default = conn.execute(
+            "SELECT name, contact_phone, address FROM blood_banks WHERE is_verified = 1 ORDER BY id ASC LIMIT 1"
+        ).fetchone()
+        if bb_default:
+            hospital_name = bb_default["name"]
+            hospital_phone = bb_default["contact_phone"]
+            address = bb_default["address"]
+        else:
+            hospital_name = "Collecting Blood Centre"
+
+    return {
+        "donation_id": resolved_donation_id,
+        "hospital_name": hospital_name,
+        "hospital_phone": hospital_phone or "104 / 112",
+        "address": address,
+        "donation_date": donation_date,
+    }
+
+
 def get_aftercare_overview(user_id: int, db_path: Optional[Path] = None) -> Dict[str, Any]:
-    """Return donor's aftercare checklist progress, preferences, symptoms, history, and eligibility estimate."""
+    """Return donor's aftercare checklist progress, preferences, symptoms, hospital follow-ups, history, and eligibility estimate."""
     with db_session(db_path) as conn:
         donor = conn.execute("SELECT * FROM donors WHERE user_id = ?", (user_id,)).fetchone()
         donor_dict = dict(donor) if donor else None
@@ -254,6 +326,14 @@ def get_aftercare_overview(user_id: int, db_path: Optional[Path] = None) -> Dict
                 (user_id,),
             ).fetchall()
         ]
+        followups = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM aftercare_followups WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 10",
+                (user_id,),
+            ).fetchall()
+        ]
+        collecting_hospital = _resolve_collecting_hospital(conn, user_id, latest_donation["id"] if latest_donation else None)
 
     last_date = (latest_donation["donation_date"] if latest_donation else None) or (
         donor_dict["last_donation_date"] if donor_dict else None
@@ -270,6 +350,8 @@ def get_aftercare_overview(user_id: int, db_path: Optional[Path] = None) -> Dict
         "checklist": checklist,
         "preferences": preferences,
         "symptoms": symptoms,
+        "followups": followups,
+        "collecting_hospital": collecting_hospital,
         "site_care": DONATION_SITE_CARE,
         "first_time_guide": FIRST_TIME_DONOR_GUIDE,
         "eligibility": eligibility,
@@ -403,11 +485,110 @@ def report_aftercare_symptom(
         )
         rep_id = int(cur.lastrowid)
 
+        followup_record = None
+        if urgent:
+            hosp_info = _resolve_collecting_hospital(conn, user_id, donation_id)
+            f_cur = conn.execute(
+                """
+                INSERT INTO aftercare_followups (
+                    user_id, donation_id, hospital_name, hospital_phone,
+                    trigger_reason, symptom_summary, status, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, 'Emergency Symptom Alert', ?, 'Pending Hospital Callback', ?, ?)
+                """,
+                (
+                    user_id,
+                    hosp_info["donation_id"],
+                    hosp_info["hospital_name"],
+                    hosp_info["hospital_phone"],
+                    f"{symptom_type} ({severity}){': ' + notes.strip() if notes.strip() else ''}",
+                    now,
+                    now,
+                ),
+            )
+            followup_record = dict(
+                conn.execute("SELECT * FROM aftercare_followups WHERE id = ?", (int(f_cur.lastrowid),)).fetchone()
+            )
+
     return {
         "id": rep_id,
         "symptom_type": symptom_type,
         "severity": severity,
         "guidance_shown": guidance,
         "urgent_attention_advised": urgent,
+        "followup": followup_record,
         "reported_at": now,
     }
+
+
+def request_hospital_followup(
+    user_id: int,
+    reason: str = "Post-Aftercare Wellness Check-In",
+    notes: str = "",
+    donation_id: Optional[int] = None,
+    db_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Create a post-donation hospital wellness callback request addressed to the hospital/centre
+    that collected the donor's blood so staff confirm the donor is doing well.
+    """
+    clean_reason = (reason or "Post-Aftercare Wellness Check-In").strip() or "Post-Aftercare Wellness Check-In"
+    now = utc_now_iso()
+    with db_session(db_path) as conn:
+        hosp_info = _resolve_collecting_hospital(conn, user_id, donation_id)
+        cur = conn.execute(
+            """
+            INSERT INTO aftercare_followups (
+                user_id, donation_id, hospital_name, hospital_phone,
+                trigger_reason, symptom_summary, status, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'Pending Hospital Callback', ?, ?)
+            """,
+            (
+                user_id,
+                hosp_info["donation_id"],
+                hosp_info["hospital_name"],
+                hosp_info["hospital_phone"],
+                clean_reason,
+                notes.strip() or None,
+                now,
+                now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM aftercare_followups WHERE id = ?", (int(cur.lastrowid),)).fetchone()
+    return dict(row)
+
+
+def confirm_hospital_followup(
+    user_id: int,
+    followup_id: int,
+    doing_well: bool = True,
+    status_note: str = "",
+    db_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Record confirmation from the collecting hospital's wellness call about the donor's condition."""
+    now = utc_now_iso()
+    new_status = "Confirmed — Donor Doing Well" if doing_well else "Urgent Attention Advised"
+    default_note = (
+        "Hospital wellness call completed — donor confirmed feeling steady and doing well."
+        if doing_well
+        else "Donor reported ongoing symptoms during hospital follow-up; medical attention advised (112 / ER)."
+    )
+    final_note = (status_note or "").strip() or default_note
+    with db_session(db_path) as conn:
+        existing = conn.execute(
+            "SELECT * FROM aftercare_followups WHERE id = ? AND user_id = ?",
+            (followup_id, user_id),
+        ).fetchone()
+        if not existing:
+            raise ValueError("Hospital follow-up record not found.")
+        conn.execute(
+            """
+            UPDATE aftercare_followups
+            SET status = ?, donor_status_note = ?, call_confirmed_at = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (new_status, final_note, now, now, followup_id),
+        )
+        updated = conn.execute("SELECT * FROM aftercare_followups WHERE id = ?", (followup_id,)).fetchone()
+    return dict(updated)

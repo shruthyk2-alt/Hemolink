@@ -56,6 +56,9 @@ export function StatusBadge({ status, friendly = false }) {
     Rescheduled: 'badge-blue',
     Cancelled: 'badge-gray',
     Completed: 'badge-green',
+    'Pending Hospital Callback': 'badge-amber',
+    'Confirmed — Donor Doing Well': 'badge-green',
+    'Urgent Attention Advised': 'badge-red',
   };
   const label = friendly ? STATUS_DISPLAY[status] || status : status;
   return <span className={`badge ${map[status] || 'badge-gray'}`}>{label}</span>;

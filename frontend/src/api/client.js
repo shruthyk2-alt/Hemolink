@@ -39,6 +39,7 @@ export const api = {
   getMeta: () => request('/api/meta'),
   getMedicalGuidance: () => request('/api/medical-guidance'),
   login: (email, password) => request('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  demoLogin: (phone) => request('/api/auth/demo-login', { method: 'POST', body: JSON.stringify({ phone }) }),
   register: (payload) => request('/api/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
   me: () => request('/api/auth/me'),
 
@@ -65,6 +66,10 @@ export const api = {
   rescheduleAppointment: (id, payload) =>
     request(`/api/appointments/${id}/reschedule`, { method: 'PUT', body: JSON.stringify(payload) }),
   cancelAppointment: (id) => request(`/api/appointments/${id}/cancel`, { method: 'POST' }),
+  completeAppointmentDonation: (id, payload = {}) =>
+    request(`/api/appointments/${id}/complete`, { method: 'POST', body: JSON.stringify(payload) }),
+  markDonationDone: (payload = {}) =>
+    request('/api/donor/donations/complete', { method: 'POST', body: JSON.stringify(payload) }),
 
   getAftercareOverview: () => request('/api/aftercare/overview'),
   toggleAftercareChecklist: (payload) =>
@@ -73,6 +78,10 @@ export const api = {
     request('/api/aftercare/preferences', { method: 'PUT', body: JSON.stringify(payload) }),
   reportAftercareSymptom: (payload) =>
     request('/api/aftercare/symptoms', { method: 'POST', body: JSON.stringify(payload) }),
+  requestHospitalFollowup: (payload) =>
+    request('/api/aftercare/hospital-followup', { method: 'POST', body: JSON.stringify(payload) }),
+  confirmHospitalFollowup: (id, payload) =>
+    request(`/api/aftercare/hospital-followup/${id}/confirm`, { method: 'POST', body: JSON.stringify(payload) }),
 
   searchDonors: (params) => {
     const qs = new URLSearchParams(params).toString();
@@ -101,6 +110,10 @@ export const api = {
   },
 
   getCommunityImpact: () => request('/api/hemopoints/community'),
+  listCommunityPosts: () => request('/api/community/posts'),
+  createCommunityPost: (payload) =>
+    request('/api/community/posts', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteCommunityPost: (id) => request(`/api/community/posts/${id}`, { method: 'DELETE' }),
   getMyHemoPoints: () => request('/api/hemopoints/me'),
   getMyLifePoints: () => request('/api/hemopoints/me'),
   getCertificateHtml: () => request('/api/hemopoints/certificate'),

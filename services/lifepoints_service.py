@@ -5,6 +5,7 @@ community impact metrics, verifiable certificates with QR codes.
 
 import hashlib
 import html
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -636,3 +637,102 @@ def generate_certificate_html(
   </div>
 </body>
 </html>"""
+
+
+_IMAGE_DATA_URI_RE = re.compile(r"^data:(image/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+
+
+def validate_community_image(image_data: str) -> str:
+    """Validate an uploaded image data URI and return its MIME type."""
+    cleaned = (image_data or "").strip()
+    if not cleaned:
+        raise ValueError("Please select a photo to upload.")
+    if len(cleaned) > 3_500_000:
+        raise ValueError("Photo is too large. Please upload an image under 2.5 MB.")
+    match = _IMAGE_DATA_URI_RE.match(cleaned)
+    if not match:
+        raise ValueError("Unsupported image format. Please upload a PNG, JPG, WEBP, or GIF photo.")
+    mime = match.group(1).lower()
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    return mime
+
+
+def create_community_post(
+    user_id: int,
+    image_data: str,
+    caption: str = "",
+    centre_name: str = "",
+    donation_id: Optional[int] = None,
+    db_path: Optional[Path] = None,
+    conn=None,
+) -> Dict[str, Any]:
+    """Save a community donation photo post for display in the HEMOLINK Community gallery."""
+    mime = validate_community_image(image_data)
+    clean_caption = (caption or "").strip() or "Proudly donated blood with HEMOLINK!"
+    if len(clean_caption) > 280:
+        raise ValueError("Caption must be 280 characters or fewer.")
+    clean_centre = (centre_name or "").strip()[:120] or None
+    now = utc_now_iso()
+
+    def _insert(active_conn) -> Dict[str, Any]:
+        donor_row = active_conn.execute("SELECT id FROM donors WHERE user_id = ?", (user_id,)).fetchone()
+        donor_id = donor_row["id"] if donor_row else None
+        cur = active_conn.execute(
+            """
+            INSERT INTO community_posts (
+                user_id, donor_id, donation_id, caption, centre_name, image_data, image_mime, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (user_id, donor_id, donation_id, clean_caption, clean_centre, image_data.strip(), mime, now),
+        )
+        post_id = int(cur.lastrowid)
+        row = active_conn.execute(
+            """
+            SELECT cp.id, cp.user_id, cp.donor_id, cp.donation_id, cp.caption, cp.centre_name,
+                   cp.image_data, cp.image_mime, cp.created_at,
+                   u.full_name, u.role, COALESCE(d.blood_group, '') AS blood_group
+            FROM community_posts cp
+            JOIN users u ON u.id = cp.user_id
+            LEFT JOIN donors d ON d.id = cp.donor_id
+            WHERE cp.id = ?
+            """,
+            (post_id,),
+        ).fetchone()
+        return dict(row)
+
+    if conn is not None:
+        return _insert(conn)
+    with db_session(db_path) as active_conn:
+        return _insert(active_conn)
+
+
+def list_community_posts(limit: int = 30, db_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    """List community photo posts newest first without exposing private phone numbers."""
+    with db_session(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT cp.id, cp.user_id, cp.donor_id, cp.donation_id, cp.caption, cp.centre_name,
+                   cp.image_data, cp.image_mime, cp.created_at,
+                   u.full_name, u.role, COALESCE(d.blood_group, '') AS blood_group
+            FROM community_posts cp
+            JOIN users u ON u.id = cp.user_id
+            LEFT JOIN donors d ON d.id = cp.donor_id
+            ORDER BY cp.created_at DESC, cp.id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def delete_community_post(user_id: int, post_id: int, db_path: Optional[Path] = None) -> None:
+    """Allow a user to delete their own community photo post."""
+    with db_session(db_path) as conn:
+        row = conn.execute("SELECT id, user_id FROM community_posts WHERE id = ?", (post_id,)).fetchone()
+        if not row:
+            raise ValueError("Community post not found.")
+        if row["user_id"] != user_id:
+            raise PermissionError("You can only remove photos you uploaded.")
+        conn.execute("DELETE FROM community_posts WHERE id = ?", (post_id,))

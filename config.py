@@ -68,6 +68,7 @@ USER_ROLES = [
 HEMOPOINTS_RULES = {
     "registration": {"label": "Completing donor registration", "points": 5},
     "request_accepted": {"label": "Accepting a blood request", "points": 5},
+    "donation_done": {"label": "Marked blood donation done", "points": 10},
     "awareness_campaign": {"label": "Participating in an awareness campaign", "points": 10},
     "donation_camp": {"label": "Attending a registered donation camp", "points": 15},
     "verified_donation": {"label": "Verified voluntary blood donation", "points": 25},

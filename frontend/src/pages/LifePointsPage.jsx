@@ -1,45 +1,57 @@
 import React, { useEffect, useState } from 'react';
-import { Award, ChevronDown, ChevronUp, Download, ExternalLink, Printer } from 'lucide-react';
+import { Award, Camera, ChevronDown, ChevronUp, Download, ExternalLink, ImagePlus, Printer, Trash2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { HeroBanner, LoadingState, MetricCard } from '../components/CommonUI';
+import { readPhotoAsDataUrl } from '../utils/imageUpload';
+import { downloadCertificateFile, openPrintCertificateWindow } from '../utils/certificateActions';
 
 export default function LifePointsPage() {
   const { user, meta } = useAuth();
   const navigate = useNavigate();
   const [community, setCommunity] = useState({ stats: {}, leaderboard: [] });
+  const [posts, setPosts] = useState([]);
   const [mine, setMine] = useState(null);
   const [certMeta, setCertMeta] = useState(null);
   const [showLedger, setShowLedger] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
+  const [photoData, setPhotoData] = useState('');
+  const [caption, setCaption] = useState('');
+  const [centreName, setCentreName] = useState('');
+  const [posting, setPosting] = useState(false);
+  const [postMsg, setPostMsg] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const loadCommunity = async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const [commRes, postsRes, myRes, certRes] = await Promise.all([
+        api.getCommunityImpact(),
+        api.listCommunityPosts(),
+        user ? api.getMyHemoPoints() : Promise.resolve(null),
+        user ? api.getCertificateMeta() : Promise.resolve(null),
+      ]);
+      setCommunity(commRes);
+      setPosts(postsRes.posts || []);
+      if (myRes) setMine(myRes);
+      if (certRes) setCertMeta(certRes.certificate);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      api.getCommunityImpact().then(setCommunity),
-      user ? api.getMyHemoPoints().then(setMine) : Promise.resolve(),
-      user ? api.getCertificateMeta().then((res) => setCertMeta(res.certificate)) : Promise.resolve(),
-    ])
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+    loadCommunity();
   }, [user]);
 
   const handleDownloadCertificate = async () => {
     setError('');
     try {
-      const htmlStr = await api.getCertificateHtml();
-      const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `HEMOLINK_Certificate_${user.full_name.replace(/\s+/g, '_')}.html`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 100);
+      await downloadCertificateFile(user.full_name);
     } catch (e) {
       setError(e.message);
     }
@@ -48,17 +60,61 @@ export default function LifePointsPage() {
   const handlePrintPdf = async () => {
     setError('');
     try {
-      const htmlStr = await api.getCertificateHtml();
-      const win = window.open('', '_blank');
-      if (!win) {
-        setError('Please allow pop-ups to print or save your certificate as PDF.');
-        return;
-      }
-      win.document.write(htmlStr);
-      win.document.close();
-      setTimeout(() => win.print(), 300);
+      await openPrintCertificateWindow();
     } catch (e) {
       setError(e.message);
+    }
+  };
+
+  const handlePickPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    setPostMsg('');
+    try {
+      const dataUrl = await readPhotoAsDataUrl(file);
+      setPhotoData(dataUrl);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleCreatePost = async (e) => {
+    e.preventDefault();
+    if (!photoData) {
+      setError('Please choose a photo before sharing.');
+      return;
+    }
+    setError('');
+    setPostMsg('');
+    setPosting(true);
+    try {
+      const res = await api.createCommunityPost({
+        image_data: photoData,
+        caption: caption.trim() || 'Proudly donated blood with HEMOLINK!',
+        centre_name: centreName.trim(),
+      });
+      setPhotoData('');
+      setCaption('');
+      setCentreName('');
+      setPostMsg(res.message || 'Photo shared to HEMOLINK Community!');
+      await loadCommunity(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  const handleDeletePost = async (postId) => {
+    setError('');
+    setPostMsg('');
+    try {
+      await api.deleteCommunityPost(postId);
+      setPostMsg('Photo removed from Community.');
+      await loadCommunity(true);
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -68,9 +124,10 @@ export default function LifePointsPage() {
   return (
     <div className="flow-container">
       <HeroBanner
-        title="HemoPoints & Appreciation Certificates"
-        subtitle="Non-monetary recognition for voluntary blood donors"
+        title="HEMOLINK Community, HemoPoints & Certificates"
+        subtitle="Share your blood donation moments, celebrate donors, and access your verifiable QR certificate"
       />
+      {postMsg && <div className="banner-success">{postMsg}</div>}
       {error && <div className="banner-error">{error}</div>}
 
       {loading ? (
@@ -150,6 +207,167 @@ export default function LifePointsPage() {
           <div className="grid-2" style={{ marginBottom: 14 }}>
             <MetricCard label="Community Donations" value={stats.total_donations_logged ?? 0} subtext="Verified donations" />
             <MetricCard label="Voluntary Donors" value={stats.total_registered_donors ?? 0} subtext="Active network" />
+          </div>
+
+          {/* Community Photo Wall Upload & Gallery */}
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <Camera size={21} color="#842536" />
+                <div>
+                  <h3 style={{ margin: 0 }}>Community Photo Wall</h3>
+                  <div style={{ fontSize: '0.84rem', color: 'var(--muted)' }}>
+                    Upload a photo after donating blood to inspire other voluntary donors.
+                  </div>
+                </div>
+              </div>
+              <span className="badge badge-blue">{posts.length} photo(s)</span>
+            </div>
+
+            {user ? (
+              <form
+                onSubmit={handleCreatePost}
+                style={{
+                  padding: 14,
+                  borderRadius: 12,
+                  background: 'var(--bg)',
+                  border: '1px solid var(--border)',
+                  marginBottom: 16,
+                }}
+              >
+                <div className="form-grid">
+                  <div className="field">
+                    <label>Choose Photo (PNG, JPG, WEBP, GIF)</label>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={handlePickPhoto}
+                      className="input"
+                      style={{ paddingTop: 9 }}
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Donation Centre / Hospital (optional)</label>
+                    <input
+                      className="input"
+                      placeholder="e.g. Ramaiah Memorial Blood Bank"
+                      value={centreName}
+                      onChange={(e) => setCentreName(e.target.value)}
+                      maxLength={120}
+                    />
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label>Caption</label>
+                  <input
+                    className="input"
+                    placeholder="Share a short message about your donation..."
+                    value={caption}
+                    onChange={(e) => setCaption(e.target.value)}
+                    maxLength={280}
+                  />
+                </div>
+
+                {photoData && (
+                  <div style={{ marginBottom: 12 }}>
+                    <div style={{ position: 'relative', display: 'inline-block' }}>
+                      <img
+                        src={photoData}
+                        alt="Upload preview"
+                        style={{ maxHeight: 190, borderRadius: 12, border: '1px solid var(--border)', display: 'block' }}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Clear selected photo"
+                        onClick={() => setPhotoData('')}
+                        style={{
+                          position: 'absolute',
+                          top: 6,
+                          right: 6,
+                          width: 26,
+                          height: 26,
+                          borderRadius: 999,
+                          border: 'none',
+                          background: 'rgba(37,37,37,0.8)',
+                          color: '#fff',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <button className="btn btn-primary" type="submit" disabled={posting || !photoData}>
+                  <ImagePlus size={16} />
+                  {posting ? 'Uploading Photo...' : 'Upload Photo to Community'}
+                </button>
+              </form>
+            ) : (
+              <div className="banner-info" style={{ marginBottom: 14 }}>
+                Sign in with your phone number to upload your donation photo to the community wall.
+              </div>
+            )}
+
+            {posts.length === 0 ? (
+              <p style={{ color: 'var(--muted)', marginBottom: 0 }}>
+                No community photos yet — be the first to share a photo after donating blood!
+              </p>
+            ) : (
+              <div className="grid-2">
+                {posts.map((post) => (
+                  <div
+                    key={post.id}
+                    style={{
+                      borderRadius: 14,
+                      overflow: 'hidden',
+                      border: '1px solid var(--border)',
+                      background: 'var(--bg)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    <img
+                      src={post.image_data}
+                      alt={post.caption}
+                      style={{ width: '100%', height: 210, objectFit: 'cover', display: 'block' }}
+                    />
+                    <div style={{ padding: 12, flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 6 }}>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '0.94rem' }}>{post.full_name}</strong>
+                          {post.blood_group && <span className="badge badge-red">{post.blood_group}</span>}
+                        </div>
+                        <p style={{ margin: '6px 0 4px', fontSize: '0.88rem' }}>{post.caption}</p>
+                        {post.centre_name && (
+                          <div style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                            Centre: {post.centre_name}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                        <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>{post.created_at}</span>
+                        {user?.id === post.user_id && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => handleDeletePost(post.id)}
+                            aria-label="Delete photo"
+                          >
+                            <Trash2 size={14} /> Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="card">

@@ -49,8 +49,10 @@ from services.admin_service import (
     verify_institution,
 )
 from services.aftercare_service import (
+    confirm_hospital_followup,
     get_aftercare_overview,
     report_aftercare_symptom,
+    request_hospital_followup,
     toggle_checklist_item,
     update_aftercare_preferences,
 )
@@ -59,6 +61,7 @@ from services.appointment_service import (
     cancel_appointment,
     create_appointment_request,
     list_donor_appointments,
+    mark_blood_donation_done,
     reschedule_appointment,
 )
 from services.auth_service import (
@@ -80,10 +83,13 @@ from services.escalation_service import (
     get_nearby_blood_banks_immediate,
 )
 from services.lifepoints_service import (
+    create_community_post,
+    delete_community_post,
     generate_certificate_html,
     get_community_impact,
     get_user_points_summary,
     issue_and_store_certificate,
+    list_community_posts,
     verify_certificate,
 )
 from services.matching_service import find_nearby_donors
@@ -107,6 +113,7 @@ from services.request_service import (
 )
 from utils.compatibility import get_compatible_donor_groups
 from utils.geo import BENGALURU_LOCATIONS, geocode_address_optional
+from utils.security import validate_phone
 
 RUNTIME_SMS_CONFIG: Dict[str, str] = dict(SMS_CONFIG)
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
@@ -158,6 +165,10 @@ def require_roles(*roles: str):
 class LoginBody(BaseModel):
     email: str
     password: str
+
+
+class DemoLoginBody(BaseModel):
+    phone: str
 
 
 class RegisterBody(BaseModel):
@@ -229,6 +240,17 @@ class AftercareSymptomBody(BaseModel):
     donation_id: Optional[int] = None
 
 
+class HospitalFollowupBody(BaseModel):
+    reason: str = "Post-Aftercare Wellness Check-In"
+    notes: str = ""
+    donation_id: Optional[int] = None
+
+
+class ConfirmFollowupBody(BaseModel):
+    doing_well: bool = True
+    status_note: str = ""
+
+
 class DonorProfileUpdateBody(BaseModel):
     full_name: str
     phone: str
@@ -258,6 +280,24 @@ class CreateAppointmentBody(BaseModel):
 class RescheduleAppointmentBody(BaseModel):
     preferred_date: str
     preferred_time_slot: str
+
+
+class CompleteDonationBody(BaseModel):
+    appointment_id: Optional[int] = None
+    centre_name: Optional[str] = None
+    component: Optional[str] = None
+    units_donated: int = Field(default=1, ge=1, le=4)
+    donation_date: Optional[str] = None
+    notes: str = ""
+    photo_data: Optional[str] = None
+    photo_caption: Optional[str] = None
+
+
+class CommunityPostBody(BaseModel):
+    image_data: str
+    caption: str = ""
+    centre_name: str = ""
+    donation_id: Optional[int] = None
 
 
 class CreateRequestBody(BaseModel):
@@ -390,6 +430,21 @@ def api_login(body: LoginBody) -> Dict[str, Any]:
         raise HTTPException(status_code=401, detail="Invalid email, invalid password, or suspended account.")
     if user["role"] not in ("Blood Requester", "Blood Donor"):
         raise HTTPException(status_code=403, detail="HEMOLINK accounts are available only for Blood Requesters and Voluntary Blood Donors.")
+    token = create_access_token(user["id"], user["role"])
+    return {"token": token, "user": user}
+
+
+@app.post("/api/auth/demo-login")
+def api_demo_login(body: DemoLoginBody) -> Dict[str, Any]:
+    seed_demo_data()
+    valid, norm_phone = validate_phone(body.phone)
+    if not valid:
+        raise HTTPException(status_code=400, detail="Please select a valid demo phone number.")
+    user = authenticate_by_phone(norm_phone)
+    if not user or not user.get("is_demo"):
+        raise HTTPException(status_code=404, detail="Demo account not found.")
+    if user["role"] not in ("Blood Requester", "Blood Donor"):
+        raise HTTPException(status_code=403, detail="HEMOLINK demo accounts support Blood Requester and Blood Donor only.")
     token = create_access_token(user["id"], user["role"])
     return {"token": token, "user": user}
 
@@ -571,6 +626,40 @@ def api_aftercare_symptom(
         notes=body.notes,
         donation_id=body.donation_id,
     )
+
+
+@app.post("/api/aftercare/hospital-followup")
+def api_request_hospital_followup(
+    body: HospitalFollowupBody,
+    user: Dict[str, Any] = Depends(require_roles("Blood Donor")),
+) -> Dict[str, Any]:
+    return {
+        "followup": request_hospital_followup(
+            user_id=user["id"],
+            reason=body.reason,
+            notes=body.notes,
+            donation_id=body.donation_id,
+        )
+    }
+
+
+@app.post("/api/aftercare/hospital-followup/{followup_id}/confirm")
+def api_confirm_hospital_followup(
+    followup_id: int,
+    body: ConfirmFollowupBody,
+    user: Dict[str, Any] = Depends(require_roles("Blood Donor")),
+) -> Dict[str, Any]:
+    try:
+        return {
+            "followup": confirm_hospital_followup(
+                user_id=user["id"],
+                followup_id=followup_id,
+                doing_well=body.doing_well,
+                status_note=body.status_note,
+            )
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 # ---------- Donor Profile & History ----------
@@ -940,6 +1029,56 @@ def api_cancel_appointment(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@app.post("/api/appointments/{appointment_id}/complete")
+def api_complete_appointment_donation(
+    appointment_id: int,
+    request: Request,
+    body: Optional[CompleteDonationBody] = None,
+    user: Dict[str, Any] = Depends(require_roles("Blood Donor")),
+) -> Dict[str, Any]:
+    payload = body or CompleteDonationBody()
+    try:
+        return mark_blood_donation_done(
+            user_id=user["id"],
+            recipient_name=user["full_name"],
+            appointment_id=appointment_id,
+            centre_name=payload.centre_name,
+            component=payload.component,
+            units_donated=payload.units_donated,
+            donation_date=payload.donation_date,
+            notes=payload.notes,
+            photo_data=payload.photo_data,
+            photo_caption=payload.photo_caption,
+            base_verify_url=_resolve_verify_base_url(request),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/donor/donations/complete")
+def api_mark_donation_done(
+    request: Request,
+    body: CompleteDonationBody,
+    user: Dict[str, Any] = Depends(require_roles("Blood Donor")),
+) -> Dict[str, Any]:
+    try:
+        return mark_blood_donation_done(
+            user_id=user["id"],
+            recipient_name=user["full_name"],
+            appointment_id=body.appointment_id,
+            centre_name=body.centre_name,
+            component=body.component,
+            units_donated=body.units_donated,
+            donation_date=body.donation_date,
+            notes=body.notes,
+            photo_data=body.photo_data,
+            photo_caption=body.photo_caption,
+            base_verify_url=_resolve_verify_base_url(request),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 # ---------- HemoPoints (HP), Achievements & Verifiable Certificates ----------
 
 @app.get("/api/hemopoints/community")
@@ -992,6 +1131,43 @@ def api_verify_certificate(cert_ref: str) -> Dict[str, Any]:
     if not cert:
         raise HTTPException(status_code=404, detail="Certificate record not found.")
     return {"valid": True, "certificate": cert}
+
+
+@app.get("/api/community/posts")
+def api_list_community_posts() -> Dict[str, Any]:
+    return {"posts": list_community_posts()}
+
+
+@app.post("/api/community/posts")
+def api_create_community_post(
+    body: CommunityPostBody,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    try:
+        post = create_community_post(
+            user_id=user["id"],
+            image_data=body.image_data,
+            caption=body.caption,
+            centre_name=body.centre_name,
+            donation_id=body.donation_id,
+        )
+        return {"post": post, "message": "Photo shared to HEMOLINK Community!"}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.delete("/api/community/posts/{post_id}")
+def api_delete_community_post(
+    post_id: int,
+    user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, str]:
+    try:
+        delete_community_post(user["id"], post_id)
+        return {"status": "deleted"}
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
 
 
 # ---------- Misuse Reporting & Admin ----------

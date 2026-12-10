@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, HeartPulse, Lock, ShieldCheck, Smartphone } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { HemolinkHeroIllustration, HemolinkLogo } from '../components/HemolinkLogo';
 import { MedicalDisclaimer } from '../components/CommonUI';
@@ -16,16 +16,16 @@ export default function LandingPage() {
     return (
       <div className="flow-container">
         <div className="action-hero">
-          <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1, opacity: 0.88 }}>
+          <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.12em', opacity: 0.88 }}>
             Welcome back
           </div>
-          <h1 style={{ fontSize: '1.65rem', marginTop: 4 }}>{user.full_name}</h1>
+          <h1 style={{ fontSize: '1.75rem', marginTop: 6 }}>{user.full_name}</h1>
           <p>
             {isDonor
-              ? 'Ready to book a donation visit, respond to nearby blood needs, or check your recovery care.'
-              : 'Need blood for a patient? Start a guided request or check active donor responses.'}
+              ? 'Manage your voluntary donation visits, nearby urgent requests, and post-donation care.'
+              : 'Start a guided blood request, view nearby matching donors, and coordinate calmly.'}
           </p>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 20 }}>
             <button className="btn btn-lg btn-hero" onClick={() => navigate(homePath)}>
               Open My Dashboard <ArrowRight size={18} />
             </button>
@@ -43,19 +43,23 @@ export default function LandingPage() {
   }
 
   return (
-    <div style={{ maxWidth: 820, margin: '12px auto 0' }}>
-      <div className="card" style={{ padding: '32px 26px', borderTop: '4px solid var(--primary)' }}>
-        <div className="grid-split" style={{ alignItems: 'center', gap: 28 }}>
+    <div style={{ maxWidth: 860, margin: '14px auto 0' }}>
+      <div className="card card-editorial" style={{ padding: '36px 32px' }}>
+        <div className="grid-split" style={{ alignItems: 'center', gap: 32 }}>
           <div>
-            <HemolinkLogo size={42} />
+            <div style={{ marginBottom: 14 }}>
+              <span className="eyebrow-pill">Voluntary Blood Care Network</span>
+            </div>
 
-            <h1 style={{ fontSize: '2rem', fontWeight: 800, margin: '18px 0 12px', lineHeight: 1.18, color: 'var(--text)' }}>
+            <HemolinkLogo size={40} />
+
+            <h1 style={{ fontSize: '2.15rem', fontWeight: 600, margin: '20px 0 14px', lineHeight: 1.15, color: 'var(--text)' }}>
               Connecting lives, one donation at a time.
             </h1>
 
-            <p style={{ color: 'var(--muted)', fontSize: '0.98rem', margin: '0 0 24px', lineHeight: 1.6 }}>
-              HEMOLINK brings urgent blood requests, voluntary donors, planned centre visits, and post-donation recovery
-              together in one trusted healthcare platform.
+            <p style={{ color: 'var(--muted)', fontSize: '0.99rem', margin: '0 0 26px', lineHeight: 1.65 }}>
+              A calm, privacy-first platform bringing urgent blood requests, voluntary donors, planned centre visits, and
+              WHO-aligned post-donation recovery into one place.
             </p>
 
             <button
@@ -67,8 +71,8 @@ export default function LandingPage() {
               <Smartphone size={18} /> Get Started <ArrowRight size={18} />
             </button>
 
-            <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.88rem', color: 'var(--muted)' }}>
-              <span>Already have an account?</span>
+            <div style={{ marginTop: 15, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: '0.88rem', color: 'var(--muted)' }}>
+              <span>Already registered?</span>
               <button
                 type="button"
                 onClick={() => navigate('/auth?mode=signin')}
@@ -86,11 +90,36 @@ export default function LandingPage() {
               >
                 Continue with phone number
               </button>
+              <span aria-hidden="true">•</span>
+              <button
+                type="button"
+                onClick={() => navigate('/auth?demo=1')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--success)',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  padding: 0,
+                  textDecoration: 'underline',
+                  fontFamily: 'inherit',
+                  fontSize: '0.88rem',
+                }}
+              >
+                Try Demo
+              </button>
             </div>
 
-            <div style={{ marginTop: 20, paddingTop: 14, borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: 'var(--muted)' }}>
-              <ShieldCheck size={16} color="#27845B" style={{ flexShrink: 0 }} />
-              <span>One verified mobile account lets you request blood or donate whenever needed.</span>
+            <div className="trust-strip">
+              <span className="trust-item">
+                <Lock size={14} color="#842536" /> Consent-first privacy
+              </span>
+              <span className="trust-item">
+                <ShieldCheck size={14} color="#27845B" /> NBTC / WHO aligned
+              </span>
+              <span className="trust-item">
+                <HeartPulse size={14} color="#842536" /> Guided aftercare
+              </span>
             </div>
           </div>
 

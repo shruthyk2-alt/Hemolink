@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, HeartPulse, PlusCircle } from 'lucide-react';
+import { Calendar, Camera, CheckCircle2, Download, ExternalLink, HeartPulse, PlusCircle, Printer } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import AftercareSection from '../components/AftercareSection';
+import MarkDonationDoneCard from '../components/MarkDonationDoneCard';
 import { EmptyState, HeroBanner, LoadingState, MetricCard, StatusBadge } from '../components/CommonUI';
+import { downloadCertificateFile, openPrintCertificateWindow } from '../utils/certificateActions';
 
 export default function MyDonationsPage() {
-  const { user, meta } = useAuth();
+  const { user, meta, refreshUser } = useAuth();
   const navigate = useNavigate();
 
   const [tab, setTab] = useState('visits');
@@ -19,6 +21,7 @@ export default function MyDonationsPage() {
   const [newDate, setNewDate] = useState('');
   const [newSlot, setNewSlot] = useState('Morning (09:00 AM - 12:00 PM)');
   const [msg, setMsg] = useState('');
+  const [issuedCert, setIssuedCert] = useState(null);
   const [error, setError] = useState('');
 
   const slots = meta?.appointment_time_slots || [
@@ -70,6 +73,21 @@ export default function MyDonationsPage() {
     }
   };
 
+  const handleCompleteAppointment = async (id) => {
+    setMsg('');
+    setIssuedCert(null);
+    setError('');
+    try {
+      const res = await api.completeAppointmentDonation(id, {});
+      setMsg(res.message || `Blood Donation Done! +${res.hp_awarded || 10} HP earned and Certificate issued.`);
+      setIssuedCert(res.certificate || null);
+      if (refreshUser) await refreshUser();
+      await loadAll();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
   const handleReschedule = async (e) => {
     e.preventDefault();
     setMsg('');
@@ -93,7 +111,39 @@ export default function MyDonationsPage() {
         title="Donation Care & History"
         subtitle="Manage planned visits, check NBTC eligibility, and follow post-donation recovery"
       />
-      {msg && <div className="banner-success">{msg}</div>}
+      {msg && (
+        <div className="banner-success">
+          <div>{msg}</div>
+          {issuedCert && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => openPrintCertificateWindow().catch((e) => setError(e.message))}
+              >
+                <Printer size={15} /> Print / Save Certificate PDF
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => downloadCertificateFile(user.full_name).catch((e) => setError(e.message))}
+              >
+                <Download size={15} /> Download Certificate
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => navigate(`/verify/${encodeURIComponent(issuedCert.certificate_ref)}`)}
+              >
+                <ExternalLink size={15} /> Verify QR ({issuedCert.certificate_ref})
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => navigate('/community')}>
+                <Camera size={15} /> Upload Photo in Community
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {error && <div className="banner-error">{error}</div>}
 
       <div className="tabs">
@@ -140,6 +190,15 @@ export default function MyDonationsPage() {
             </button>
           </div>
 
+          <MarkDonationDoneCard
+            appointments={appointments}
+            onCompleted={async (res) => {
+              setIssuedCert(res.certificate || null);
+              if (refreshUser) await refreshUser();
+              await loadAll();
+            }}
+          />
+
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Donation Appointments ({appointments.length})</h3>
             {appointments.length === 0 ? (
@@ -166,7 +225,14 @@ export default function MyDonationsPage() {
                       </div>
 
                       {!['Cancelled', 'Completed'].includes(a.status) && (
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-success"
+                            onClick={() => handleCompleteAppointment(a.id)}
+                          >
+                            <CheckCircle2 size={15} /> Blood Donation Done
+                          </button>
                           <button
                             type="button"
                             className="btn btn-sm"

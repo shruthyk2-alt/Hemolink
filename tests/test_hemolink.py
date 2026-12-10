@@ -603,3 +603,272 @@ def test_donor_accept_awards_5_hp_once_and_updates_credit_ledger(tmp_path: Path,
             assert len(accepted_rows) == 1
             assert accepted_rows[0]["points"] == 5
             assert accepted_rows[0]["request_id"] == req1_id
+
+
+def test_phone_only_demo_login_and_registration_without_email(tmp_path: Path, monkeypatch) -> None:
+    db_file = tmp_path / "demo_phone_hemolink.db"
+    monkeypatch.setenv("HEMOLINK_DB_PATH", str(db_file))
+    import config
+    import database.db as db_mod
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+
+    from backend.main import app
+
+    with TestClient(app) as client:
+        # 1. Phone-only demo login for Blood Requester & Blood Donor
+        req_demo = client.post("/api/auth/demo-login", json={"phone": "+919800000002"})
+        assert req_demo.status_code == 200
+        assert req_demo.json()["user"]["role"] == "Blood Requester"
+
+        donor_demo = client.post("/api/auth/demo-login", json={"phone": "+919845011101"})
+        assert donor_demo.status_code == 200
+        assert donor_demo.json()["user"]["role"] == "Blood Donor"
+
+        # 2. Institutional demo phone rejected on demo-login
+        hosp_demo = client.post("/api/auth/demo-login", json={"phone": "+918040502999"})
+        assert hosp_demo.status_code == 403
+
+        # 3. Register new phone user with email omitted (email=None)
+        new_phone = "+919866554433"
+        code = client.post("/api/auth/otp/request", json={"phone": new_phone}).json()["demo_otp_code"]
+        assert client.post("/api/auth/otp/verify", json={"phone": new_phone, "code": code}).json()["needs_registration"] is True
+        reg = client.post(
+            "/api/auth/register-phone",
+            json={"full_name": "Phone Only User", "phone": new_phone, "otp_code": code, "role": "Blood Requester"},
+        )
+        assert reg.status_code == 200
+        assert reg.json()["user"]["phone"] == new_phone
+
+
+def test_aftercare_hospital_emergency_followup_call(tmp_path: Path, monkeypatch) -> None:
+    db_file = tmp_path / "aftercare_followup_hemolink.db"
+    monkeypatch.setenv("HEMOLINK_DB_PATH", str(db_file))
+    import config
+    import database.db as db_mod
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+
+    from backend.main import app
+
+    with TestClient(app) as client:
+        donor_demo = client.post("/api/auth/demo-login", json={"phone": "+919845011101"})
+        assert donor_demo.status_code == 200
+        donor_headers = {"Authorization": f"Bearer {donor_demo.json()['token']}"}
+
+        # 1. Overview includes collecting hospital metadata & followups list
+        ov1 = client.get("/api/aftercare/overview", headers=donor_headers)
+        assert ov1.status_code == 200
+        ov1_data = ov1.json()
+        assert ov1_data["collecting_hospital"] is not None
+        assert ov1_data["collecting_hospital"]["hospital_name"]
+        assert ov1_data["collecting_hospital"]["hospital_phone"]
+        donation_id = ov1_data["collecting_hospital"]["donation_id"]
+
+        # 2. Manual post-aftercare hospital check-in call request creates Pending Hospital Callback
+        req_call = client.post(
+            "/api/aftercare/hospital-followup",
+            headers=donor_headers,
+            json={
+                "reason": "Post-donation check-in requested",
+                "notes": "Mild fatigue 3 hours after donating",
+                "donation_id": donation_id,
+            },
+        )
+        assert req_call.status_code == 200
+        manual_fu = req_call.json()["followup"]
+        assert manual_fu["status"] == "Pending Hospital Callback"
+        assert manual_fu["hospital_name"] == ov1_data["collecting_hospital"]["hospital_name"]
+        assert manual_fu["hospital_phone"] == ov1_data["collecting_hospital"]["hospital_phone"]
+
+        # 3. Urgent/severe symptom automatically triggers Emergency Symptom Alert follow-up
+        sym = client.post(
+            "/api/aftercare/symptoms",
+            headers=donor_headers,
+            json={
+                "symptom_type": "Chest Pain / Breathing Difficulty",
+                "severity": "Severe",
+                "notes": "Shortness of breath while resting",
+                "donation_id": donation_id,
+            },
+        )
+        assert sym.status_code == 200
+        sym_json = sym.json()
+        assert sym_json["followup"] is not None
+        urgent_fu = sym_json["followup"]
+        assert urgent_fu["trigger_reason"] == "Emergency Symptom Alert"
+        assert urgent_fu["status"] == "Pending Hospital Callback"
+
+        # 4. Confirm hospital called and donor is doing well
+        conf_ok = client.post(
+            f"/api/aftercare/hospital-followup/{manual_fu['id']}/confirm",
+            headers=donor_headers,
+            json={"doing_well": True, "status_note": "Duty nurse called, hydrated and resting"},
+        )
+        assert conf_ok.status_code == 200
+        assert conf_ok.json()["followup"]["status"] == "Confirmed — Donor Doing Well"
+        assert conf_ok.json()["followup"]["call_confirmed_at"]
+
+        # 5. Confirm hospital called and advised urgent care
+        conf_urgent = client.post(
+            f"/api/aftercare/hospital-followup/{urgent_fu['id']}/confirm",
+            headers=donor_headers,
+            json={"doing_well": False, "status_note": "Doctor asked me to visit casualty"},
+        )
+        assert conf_urgent.status_code == 200
+        assert conf_urgent.json()["followup"]["status"] == "Urgent Attention Advised"
+
+        # 6. Overview reflects both confirmed statuses
+        ov2 = client.get("/api/aftercare/overview", headers=donor_headers).json()
+        by_id = {f["id"]: f for f in ov2["followups"]}
+        assert by_id[manual_fu["id"]]["status"] == "Confirmed — Donor Doing Well"
+        assert by_id[urgent_fu["id"]]["status"] == "Urgent Attention Advised"
+
+
+def test_blood_donation_done_awards_10_hp_certificate_and_community_photo(tmp_path: Path, monkeypatch) -> None:
+    from datetime import date, timedelta
+
+    db_file = tmp_path / "donation_done_hemolink.db"
+    monkeypatch.setenv("HEMOLINK_DB_PATH", str(db_file))
+    import config
+    import database.db as db_mod
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+
+    from backend.main import app
+
+    tiny_png = (
+        "data:image/png;base64,"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+
+    with TestClient(app) as client:
+        donor_demo = client.post("/api/auth/demo-login", json={"phone": "+919845011101"})
+        assert donor_demo.status_code == 200
+        donor_headers = {"Authorization": f"Bearer {donor_demo.json()['token']}"}
+
+        hp_start = client.get("/api/hemopoints/me", headers=donor_headers).json()
+        start_points = hp_start["total_points"]
+        start_donations = hp_start["total_donations"]
+
+        banks = client.get("/api/blood-banks").json()["blood_banks"]
+        assert len(banks) >= 1
+        appt_date = (date.today() + timedelta(days=1)).isoformat()
+        appt_res = client.post(
+            "/api/appointments",
+            headers=donor_headers,
+            json={
+                "centre_id": banks[0]["id"],
+                "preferred_date": appt_date,
+                "preferred_time_slot": "Morning (09:00 AM - 12:00 PM)",
+                "donation_type": "Whole Blood / RBC",
+                "notes": "Voluntary visit",
+            },
+        )
+        assert appt_res.status_code == 200
+        appt_id = appt_res.json()["appointment"]["id"]
+
+        # 1. Click "Blood Donation Done" on the appointment -> +10 HP & Certificate
+        done_res = client.post(f"/api/appointments/{appt_id}/complete", headers=donor_headers, json={})
+        assert done_res.status_code == 200
+        done_data = done_res.json()
+        assert done_data["hp_awarded"] == 10
+        assert done_data["total_points"] == start_points + 10
+        assert done_data["appointment"]["status"] == "Completed"
+        cert_ref = done_data["certificate"]["certificate_ref"]
+        assert cert_ref.startswith("HEMO-CERT-")
+        assert done_data["certificate"]["verified_donations"] == start_donations + 1
+        assert done_data["certificate"]["hemopoints"] == start_points + 10
+
+        # Verify QR certificate record resolves publicly
+        ver = client.get(f"/api/certificates/verify/{cert_ref}")
+        assert ver.status_code == 200
+        assert ver.json()["valid"] is True
+
+        # 2. Cannot double-complete the same appointment
+        dup_res = client.post(f"/api/appointments/{appt_id}/complete", headers=donor_headers, json={})
+        assert dup_res.status_code == 400
+        assert client.get("/api/hemopoints/me", headers=donor_headers).json()["total_points"] == start_points + 10
+
+        # 3. Walk-in "Blood Donation Done" with attached photo publishes to Community and awards +10 HP
+        walkin_res = client.post(
+            "/api/donor/donations/complete",
+            headers=donor_headers,
+            json={
+                "centre_name": banks[0]["name"],
+                "component": "Whole Blood / RBC",
+                "notes": "Second donation completed smoothly",
+                "photo_data": tiny_png,
+                "photo_caption": "Happy to donate today!",
+            },
+        )
+        assert walkin_res.status_code == 200
+        walkin_data = walkin_res.json()
+        assert walkin_data["hp_awarded"] == 10
+        assert walkin_data["total_points"] == start_points + 20
+        assert walkin_data["community_post"]["caption"] == "Happy to donate today!"
+
+        # 4. Community photo upload validation, listing & owner delete
+        bad_post = client.post(
+            "/api/community/posts",
+            headers=donor_headers,
+            json={"image_data": "not-an-image", "caption": "Invalid"},
+        )
+        assert bad_post.status_code == 400
+
+        post_res = client.post(
+            "/api/community/posts",
+            headers=donor_headers,
+            json={"image_data": tiny_png, "caption": "Community pride", "centre_name": banks[0]["name"]},
+        )
+        assert post_res.status_code == 200
+        created_id = post_res.json()["post"]["id"]
+
+        feed = client.get("/api/community/posts").json()["posts"]
+        assert len(feed) >= 2
+        assert any(p["id"] == created_id and p["caption"] == "Community pride" for p in feed)
+
+        del_res = client.delete(f"/api/community/posts/{created_id}", headers=donor_headers)
+        assert del_res.status_code == 200
+
+
+def test_vercel_and_spa_route_fallback(tmp_path: Path, monkeypatch) -> None:
+    import json
+
+    repo_root = Path(__file__).resolve().parent.parent
+    root_vercel = json.loads((repo_root / "vercel.json").read_text(encoding="utf-8"))
+    frontend_vercel = json.loads((repo_root / "frontend" / "vercel.json").read_text(encoding="utf-8"))
+
+    for cfg in (root_vercel, frontend_vercel):
+        assert any(
+            r.get("source") == "/(.*)" and r.get("destination") == "/index.html"
+            for r in cfg.get("rewrites", [])
+        )
+    assert root_vercel.get("outputDirectory") == "frontend/dist"
+
+    app_jsx = (repo_root / "frontend" / "src" / "App.jsx").read_text(encoding="utf-8")
+    for route_path in ('path="/"', 'path="/auth"', 'path="/dashboard"', 'path="/donor-dashboard"', 'path="/community"'):
+        assert route_path in app_jsx
+
+    db_file = tmp_path / "spa_routes_hemolink.db"
+    monkeypatch.setenv("HEMOLINK_DB_PATH", str(db_file))
+    import config
+    import database.db as db_mod
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+
+    from backend.main import FRONTEND_DIST, app
+
+    with TestClient(app) as client:
+        if FRONTEND_DIST.exists():
+            for spa_path in ("/", "/auth", "/dashboard", "/donor-dashboard", "/donate-blood", "/community", "/aftercare", "/verify/HEMO-TEST"):
+                res = client.get(spa_path)
+                assert res.status_code == 200
+                assert '<div id="root"></div>' in res.text
+
+        missing_api = client.get("/api/does-not-exist")
+        assert missing_api.status_code == 404
+        assert client.get("/api/health").status_code == 200
+
+
+

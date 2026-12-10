@@ -2,7 +2,7 @@ import React from 'react';
 
 export function HemolinkLogo({ size = 32, showWordmark = true, subtitle = '' }) {
   return (
-    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 11 }}>
       <svg
         width={size}
         height={size}
@@ -11,29 +11,46 @@ export function HemolinkLogo({ size = 32, showWordmark = true, subtitle = '' }) 
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
       >
+        <defs>
+          <linearGradient id="hemolinkDropGrad" x1="12" y1="6" x2="36" y2="44" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#9A2D41" />
+            <stop offset="100%" stopColor="#641B29" />
+          </linearGradient>
+        </defs>
         <path
-          d="M24 4C24 4 9 20.5 9 30.5C9 38.5081 15.7157 45 24 45C32.2843 45 39 38.5081 39 30.5C39 20.5 24 4 24 4Z"
-          fill="#842536"
+          d="M24 3.5C24 3.5 8.5 20.5 8.5 30.8C8.5 39.1 15.44 45.5 24 45.5C32.56 45.5 39.5 39.1 39.5 30.8C39.5 20.5 24 3.5 24 3.5Z"
+          fill="url(#hemolinkDropGrad)"
         />
         <path
-          d="M24 4C24 4 39 20.5 39 30.5C39 38.5081 32.2843 45 24 45V4Z"
-          fill="#641B29"
-          opacity="0.35"
+          d="M24 6C24 6 37 21 37 30.8C37 37.8 31.3 43.4 24 43.8"
+          stroke="#C29B59"
+          strokeWidth="1"
+          strokeOpacity="0.45"
         />
-        <line x1="18" y1="32" x2="24" y2="23" stroke="#FAF8F6" strokeWidth="2.2" strokeLinecap="round" />
-        <line x1="30" y1="32" x2="24" y2="23" stroke="#FAF8F6" strokeWidth="2.2" strokeLinecap="round" />
-        <line x1="18" y1="32" x2="30" y2="32" stroke="#FAF8F6" strokeWidth="2.2" strokeLinecap="round" />
-        <circle cx="24" cy="23" r="3" fill="#FAF8F6" />
-        <circle cx="18" cy="32" r="2.6" fill="#FAF8F6" />
-        <circle cx="30" cy="32" r="2.6" fill="#FAF8F6" />
+        <line x1="18" y1="32.2" x2="24" y2="22.8" stroke="#FAF8F6" strokeWidth="2.1" strokeLinecap="round" />
+        <line x1="30" y1="32.2" x2="24" y2="22.8" stroke="#FAF8F6" strokeWidth="2.1" strokeLinecap="round" />
+        <line x1="18" y1="32.2" x2="30" y2="32.2" stroke="#FAF8F6" strokeWidth="2.1" strokeLinecap="round" />
+        <circle cx="24" cy="22.8" r="2.9" fill="#FAF8F6" />
+        <circle cx="18" cy="32.2" r="2.5" fill="#FAF8F6" />
+        <circle cx="30" cy="32.2" r="2.5" fill="#FAF8F6" />
       </svg>
       {showWordmark && (
         <div>
-          <div style={{ fontWeight: 800, fontSize: size * 0.58, letterSpacing: '0.04em', color: '#842536', lineHeight: 1.1 }}>
+          <div
+            style={{
+              fontWeight: 700,
+              fontSize: size * 0.54,
+              letterSpacing: '0.09em',
+              color: '#842536',
+              lineHeight: 1.05,
+            }}
+          >
             HEMOLINK
           </div>
           {subtitle && (
-            <div style={{ fontSize: '0.74rem', color: '#777777', marginTop: 2 }}>{subtitle}</div>
+            <div style={{ fontSize: '0.73rem', color: '#665F5B', marginTop: 3, letterSpacing: '0.01em' }}>
+              {subtitle}
+            </div>
           )}
         </div>
       )}
@@ -44,43 +61,66 @@ export function HemolinkLogo({ size = 32, showWordmark = true, subtitle = '' }) 
 export function HemolinkHeroIllustration() {
   return (
     <svg
-      viewBox="0 0 360 220"
+      viewBox="0 0 380 250"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      style={{ width: '100%', maxWidth: 340, height: 'auto' }}
+      style={{ width: '100%', maxWidth: 356, height: 'auto' }}
       role="img"
-      aria-label="Hyperlocal blood donor and hospital connection network"
+      aria-label="HEMOLINK privacy-protected blood donation and care network"
     >
-      <rect x="12" y="16" width="336" height="188" rx="24" fill="#F7E9EC" />
-      <circle cx="180" cy="110" r="76" stroke="#842536" strokeOpacity="0.16" strokeWidth="2" strokeDasharray="5 5" />
-      <circle cx="180" cy="110" r="46" stroke="#842536" strokeOpacity="0.28" strokeWidth="2" />
+      <defs>
+        <linearGradient id="linenCardBg" x1="10" y1="10" x2="370" y2="240" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F9F4EF" />
+          <stop offset="100%" stopColor="#F3E9E2" />
+        </linearGradient>
+        <linearGradient id="medallionDrop" x1="178" y1="98" x2="202" y2="148" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#9A2D41" />
+          <stop offset="100%" stopColor="#641B29" />
+        </linearGradient>
+      </defs>
 
-      <line x1="180" y1="110" x2="88" y2="66" stroke="#842536" strokeWidth="2" strokeOpacity="0.45" />
-      <line x1="180" y1="110" x2="274" y2="66" stroke="#842536" strokeWidth="2" strokeOpacity="0.45" />
-      <line x1="180" y1="110" x2="94" y2="158" stroke="#27845B" strokeWidth="2" strokeOpacity="0.55" />
-      <line x1="180" y1="110" x2="268" y2="156" stroke="#27845B" strokeWidth="2" strokeOpacity="0.55" />
+      {/* Outer boutique linen frame */}
+      <rect x="8" y="8" width="364" height="234" rx="26" fill="url(#linenCardBg)" stroke="#E6DDD4" strokeWidth="1.2" />
+      <rect x="16" y="16" width="348" height="218" rx="20" stroke="#C29B59" strokeOpacity="0.28" strokeWidth="1" />
 
-      {/* Center Drop */}
-      <circle cx="180" cy="110" r="30" fill="#FFFFFF" stroke="#842536" strokeWidth="2.5" />
+      {/* Concentric proximity radar rings */}
+      <circle cx="190" cy="125" r="88" stroke="#842536" strokeOpacity="0.13" strokeWidth="1.2" strokeDasharray="4 6" />
+      <circle cx="190" cy="125" r="56" stroke="#C29B59" strokeOpacity="0.34" strokeWidth="1.2" />
+
+      {/* Delicate curved network links */}
+      <path d="M190 125 Q138 92 94 74" stroke="#842536" strokeWidth="1.6" strokeOpacity="0.35" strokeLinecap="round" />
+      <path d="M190 125 Q242 92 286 74" stroke="#842536" strokeWidth="1.6" strokeOpacity="0.35" strokeLinecap="round" />
+      <path d="M190 125 Q138 158 96 176" stroke="#27845B" strokeWidth="1.6" strokeOpacity="0.45" strokeLinecap="round" />
+      <path d="M190 125 Q242 158 284 176" stroke="#27845B" strokeWidth="1.6" strokeOpacity="0.45" strokeLinecap="round" />
+
+      {/* Center gold-ringed medallion */}
+      <circle cx="190" cy="125" r="36" fill="#FFFFFF" stroke="#C29B59" strokeWidth="1.8" />
+      <circle cx="190" cy="125" r="30" fill="#FAF8F6" stroke="#842536" strokeOpacity="0.16" strokeWidth="1" />
       <path
-        d="M180 90C180 90 168 103.5 168 112C168 118.627 173.373 124 180 124C186.627 124 192 118.627 192 112C192 103.5 180 90 180 90Z"
-        fill="#842536"
+        d="M190 103C190 103 176 118.5 176 127.5C176 135.2 182.27 141.5 190 141.5C197.73 141.5 204 135.2 204 127.5C204 118.5 190 103 190 103Z"
+        fill="url(#medallionDrop)"
       />
-      <circle cx="180" cy="113" r="3" fill="#FFFFFF" />
+      <circle cx="190" cy="129" r="3.2" fill="#FAF8F6" />
 
-      {/* Connected Community & Hospital Nodes */}
-      <circle cx="88" cy="66" r="18" fill="#FFFFFF" stroke="#842536" strokeWidth="2" />
-      <path d="M88 58V74M80 66H96" stroke="#842536" strokeWidth="2.5" strokeLinecap="round" />
+      {/* Top Left: Hospital / Clinical Desk */}
+      <circle cx="94" cy="74" r="21" fill="#FFFFFF" stroke="#E2D6CC" strokeWidth="1.4" />
+      <path d="M94 65V83M85 74H103" stroke="#842536" strokeWidth="2.4" strokeLinecap="round" />
 
-      <circle cx="274" cy="66" r="18" fill="#FFFFFF" stroke="#842536" strokeWidth="2" />
-      <circle cx="274" cy="62" r="4" fill="#842536" />
-      <path d="M266 74C266 70 269.5 68 274 68C278.5 68 282 70 282 74" stroke="#842536" strokeWidth="2" strokeLinecap="round" />
+      {/* Top Right: Voluntary Donor */}
+      <circle cx="286" cy="74" r="21" fill="#FFFFFF" stroke="#E2D6CC" strokeWidth="1.4" />
+      <circle cx="286" cy="69" r="4.3" fill="#842536" />
+      <path d="M277 82C277 77.5 280.8 75 286 75C291.2 75 295 77.5 295 82" stroke="#842536" strokeWidth="2" strokeLinecap="round" />
 
-      <circle cx="94" cy="158" r="18" fill="#FFFFFF" stroke="#27845B" strokeWidth="2" />
-      <path d="M87 158L92 163L102 153" stroke="#27845B" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Bottom Left: Verified Consent */}
+      <circle cx="96" cy="176" r="21" fill="#FFFFFF" stroke="#CFE3D9" strokeWidth="1.4" />
+      <path d="M88.5 176L93.5 181L104 170.5" stroke="#27845B" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
 
-      <circle cx="268" cy="156" r="18" fill="#FFFFFF" stroke="#27845B" strokeWidth="2" />
-      <path d="M262 156C262 152.5 265 150 268 153C271 150 274 152.5 274 156C274 160 268 164 268 164C268 164 262 160 262 156Z" fill="#27845B" />
+      {/* Bottom Right: Donor Care & Recovery */}
+      <circle cx="284" cy="176" r="21" fill="#FFFFFF" stroke="#CFE3D9" strokeWidth="1.4" />
+      <path
+        d="M277.5 175.5C277.5 171.8 280.8 169.3 284 172.5C287.2 169.3 290.5 171.8 290.5 175.5C290.5 180 284 184.2 284 184.2C284 184.2 277.5 180 277.5 175.5Z"
+        fill="#27845B"
+      />
     </svg>
   );
 }

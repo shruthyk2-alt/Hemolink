@@ -62,12 +62,49 @@ function AppRoutes() {
   );
 }
 
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error.' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flow-container" style={{ paddingTop: 28 }}>
+          <div className="card">
+            <h2 style={{ marginTop: 0 }}>HEMOLINK encountered an issue</h2>
+            <p style={{ color: 'var(--muted)' }}>{this.state.message}</p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                window.location.href = '/';
+              }}
+            >
+              Reload Opening Page
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
     <I18nProvider>
       <BrowserRouter>
         <AuthProvider>
-          <AppRoutes />
+          <ErrorBoundary>
+            <AppRoutes />
+          </ErrorBoundary>
         </AuthProvider>
       </BrowserRouter>
     </I18nProvider>

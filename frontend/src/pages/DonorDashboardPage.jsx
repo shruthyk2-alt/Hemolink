@@ -13,6 +13,7 @@ import {
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { EmptyState, LoadingState, MedicalDisclaimer, StatusBadge } from '../components/CommonUI';
+import MarkDonationDoneCard from '../components/MarkDonationDoneCard';
 
 export default function DonorDashboardPage() {
   const { user, refreshUser, updatePreferences, switchJourney } = useAuth();
@@ -243,6 +244,16 @@ export default function DonorDashboardPage() {
         </div>
       </div>
 
+      {/* Quick Post-Donation Action (+10 HP & Certificate + Optional Community Photo) */}
+      <MarkDonationDoneCard
+        appointments={appointments}
+        compact
+        onCompleted={async () => {
+          await refreshUser();
+          await loadData(true);
+        }}
+      />
+
       {loading ? (
         <LoadingState label="Loading your donor summary..." />
       ) : (
@@ -342,7 +353,7 @@ export default function DonorDashboardPage() {
                 </p>
               </div>
               <button className="btn btn-block" onClick={() => navigate('/community')}>
-                Open HemoPoints & Certificate <ArrowRight size={16} />
+                Open Community, HP & Certificate <ArrowRight size={16} />
               </button>
             </div>
           </div>
