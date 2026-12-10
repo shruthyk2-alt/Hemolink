@@ -885,4 +885,68 @@ def test_vercel_and_spa_route_fallback(tmp_path: Path, monkeypatch) -> None:
         assert client.get("/api/health").status_code == 200
 
 
+def test_any_phone_number_demo_otp_and_name_login(tmp_path: Path, monkeypatch) -> None:
+    db_file = tmp_path / "any_phone_otp_hemolink.db"
+    monkeypatch.setenv("HEMOLINK_DB_PATH", str(db_file))
+    import config
+    import database.db as db_mod
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    monkeypatch.setattr(db_mod, "DB_PATH", db_file)
+
+    from backend.main import app
+
+    with TestClient(app) as client:
+        # 1. Invalid short number rejected cleanly
+        bad = client.post("/api/auth/otp/request", json={"phone": "12345"})
+        assert bad.status_code == 400
+
+        # 2. Any 10-digit phone number (even starting with 1 or 5) + demo OTP + user name works
+        any_phone = "+911234567890"
+        otp_req = client.post("/api/auth/otp/request", json={"phone": any_phone})
+        assert otp_req.status_code == 200
+        otp_json = otp_req.json()
+        assert otp_json["is_demo_otp"] is True
+        code = otp_json["demo_otp_code"]
+        otp_token = otp_json["otp_token"]
+
+        ver = client.post("/api/auth/otp/verify", json={"phone": any_phone, "code": code, "otp_token": otp_token})
+        assert ver.status_code == 200
+        assert ver.json()["needs_registration"] is True
+
+        reg = client.post(
+            "/api/auth/register-phone",
+            json={
+                "full_name": "Kiran Rao",
+                "phone": any_phone,
+                "otp_code": code,
+                "otp_token": otp_token,
+                "role": "Blood Donor",
+                "donor_data": {"blood_group": "O+", "donor_sex": "Unspecified", "area_name": "Indiranagar", "lat": 12.9784, "lon": 77.6408},
+            },
+        )
+        assert reg.status_code == 200
+        headers = {"Authorization": f"Bearer {reg.json()['token']}"}
+        assert reg.json()["user"]["full_name"] == "Kiran Rao"
+
+        # 3. Donor dashboard & core endpoints work immediately after phone + OTP + name login
+        assert client.get("/api/hemopoints/me", headers=headers).json()["total_points"] == 5
+        assert client.get("/api/aftercare/overview", headers=headers).status_code == 200
+        done = client.post("/api/donor/donations/complete", headers=headers, json={"centre_name": "Indiranagar Blood Centre"})
+        assert done.status_code == 200
+        assert done.json()["total_points"] == 15
+
+        # 4. Stateless otp_token fallback still verifies cleanly if serverless cold-start wipes otp_sessions
+        alt_phone = "+915551234567"
+        alt_otp = client.post("/api/auth/otp/request", json={"phone": alt_phone}).json()
+        with db_mod.db_session(db_file) as conn:
+            conn.execute("DELETE FROM otp_sessions WHERE phone = ?", (alt_phone,))
+        stateless_ver = client.post(
+            "/api/auth/otp/verify",
+            json={"phone": alt_phone, "code": alt_otp["demo_otp_code"], "otp_token": alt_otp["otp_token"]},
+        )
+        assert stateless_ver.status_code == 200
+        assert stateless_ver.json()["verified"] is True
+
+
+
 

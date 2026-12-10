@@ -51,8 +51,8 @@ export const api = {
 
   requestOtp: (phone, purpose = 'auth') =>
     request('/api/auth/otp/request', { method: 'POST', body: JSON.stringify({ phone, purpose }) }),
-  verifyOtp: (phone, code) =>
-    request('/api/auth/otp/verify', { method: 'POST', body: JSON.stringify({ phone, code }) }),
+  verifyOtp: (phone, code, otp_token = null) =>
+    request('/api/auth/otp/verify', { method: 'POST', body: JSON.stringify({ phone, code, otp_token }) }),
   registerWithPhone: (payload) =>
     request('/api/auth/register-phone', { method: 'POST', body: JSON.stringify(payload) }),
   recoverAccount: (payload) =>

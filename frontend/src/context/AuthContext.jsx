@@ -62,8 +62,8 @@ export function AuthProvider({ children }) {
     return res.user;
   };
 
-  const verifyOtpAndSignIn = async (phone, code) => {
-    const res = await api.verifyOtp(phone, code);
+  const verifyOtpAndSignIn = async (phone, code, otpToken = null) => {
+    const res = await api.verifyOtp(phone, code, otpToken);
     if (!res.needs_registration && res.token && res.user) {
       setToken(res.token);
       setUser(res.user);

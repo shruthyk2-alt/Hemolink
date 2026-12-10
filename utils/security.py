@@ -40,15 +40,23 @@ def validate_email(email: str) -> bool:
 
 
 def validate_phone(phone: str) -> Tuple[bool, str]:
-    """Normalize and validate phone numbers (10-15 digits, optional leading +)."""
+    """Normalize and validate phone numbers (any 7-15 digit phone number, optional leading +)."""
     if not phone:
         return False, ""
-    cleaned = re.sub(r"[\s\-\(\)]", "", phone.strip())
-    if re.match(r"^\+?[1-9]\d{9,14}$", cleaned):
-        return True, cleaned
-    # Allow standard 10-digit Indian mobile numbers starting 6-9
-    if re.match(r"^[6-9]\d{9}$", cleaned):
+    cleaned = re.sub(r"[\s\-\.\(\)]", "", phone.strip())
+    if cleaned.startswith("+"):
+        if re.match(r"^\+[1-9]\d{6,14}$", cleaned):
+            return True, cleaned
+        return False, ""
+    # Strip a single leading 0 on 11-digit local format (e.g. 09876543210 -> +919876543210)
+    if re.match(r"^0\d{10}$", cleaned):
+        return True, f"+91{cleaned[1:]}"
+    # Any 10-digit mobile/phone number normalizes with +91 default prefix
+    if re.match(r"^\d{10}$", cleaned):
         return True, f"+91{cleaned}"
+    # International digits without + (7-15 digits)
+    if re.match(r"^[1-9]\d{6,14}$", cleaned):
+        return True, f"+{cleaned}"
     return False, ""
 
 

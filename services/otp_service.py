@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from backend.auth_tokens import create_demo_otp_token, verify_demo_otp_token
 from config import (
     OTP_EXPIRY_SECONDS,
     OTP_MAX_VERIFY_ATTEMPTS,
@@ -114,6 +115,7 @@ def request_phone_otp(
     if is_demo_mode:
         # Clearly labeled demonstration OTP for testing when no live SMS gateway is configured
         result["demo_otp_code"] = code
+        result["otp_token"] = create_demo_otp_token(norm_phone, code, ttl_seconds=OTP_EXPIRY_SECONDS)
     return result
 
 
@@ -122,6 +124,7 @@ def verify_phone_otp(
     code: str,
     consume: bool = True,
     db_path: Optional[Path] = None,
+    otp_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Verify a 6-digit OTP for a phone number, enforcing attempt limits and expiry."""
     valid, norm_phone = validate_phone(phone)
@@ -140,6 +143,18 @@ def verify_phone_otp(
             (norm_phone,),
         ).fetchone()
         if not session:
+            if otp_token and verify_demo_otp_token(otp_token, norm_phone, clean_code):
+                user_row = conn.execute(
+                    "SELECT id, full_name, role, is_active FROM users WHERE phone = ?",
+                    (norm_phone,),
+                ).fetchone()
+                return {
+                    "verified": True,
+                    "phone": norm_phone,
+                    "account_exists": bool(user_row),
+                    "user_id": user_row["id"] if user_row else None,
+                    "is_active": bool(user_row["is_active"]) if user_row else None,
+                }
             raise ValueError("No verification code requested for this number. Please request an OTP first.")
         if session["is_verified"] and consume:
             raise ValueError("This verification code has already been used. Please request a new code.")

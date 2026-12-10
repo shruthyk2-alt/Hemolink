@@ -111,7 +111,11 @@ export default function AuthPage() {
     }
   }, [activateDonorMode, user]);
 
-  const cleanDigits = phoneDigits.replace(/\D/g, '');
+  const rawDigits = phoneDigits.replace(/\D/g, '');
+  const cleanDigits =
+    countryCode === '+91' && rawDigits.length === 11 && rawDigits.startsWith('0')
+      ? rawDigits.slice(1)
+      : rawDigits;
   const fullPhone = `${countryCode}${cleanDigits}`;
   const otpCode = otpDigits.join('');
 
@@ -122,17 +126,14 @@ export default function AuthPage() {
 
   const validateEnteredPhone = () => {
     if (!cleanDigits) {
-      return 'Please enter your mobile number.';
+      return 'Please enter your phone number.';
     }
     if (countryCode === '+91') {
       if (cleanDigits.length !== 10) {
-        return 'Please enter a valid 10-digit Indian mobile number.';
+        return 'Please enter any 10-digit phone number.';
       }
-      if (!/^[6-9]\d{9}$/.test(cleanDigits)) {
-        return 'Indian mobile numbers should start with 6, 7, 8, or 9.';
-      }
-    } else if (cleanDigits.length < 7 || cleanDigits.length > 13) {
-      return 'Please enter a valid mobile number (7–13 digits after country code).';
+    } else if (cleanDigits.length < 6 || cleanDigits.length > 14) {
+      return 'Please enter a valid phone number (6–14 digits after country code).';
     }
     return '';
   };
@@ -144,6 +145,12 @@ export default function AuthPage() {
     const validationErr = validateEnteredPhone();
     if (validationErr) {
       setError(validationErr);
+      return;
+    }
+
+    // If user clicked Back and re-submitted the exact same number during cooldown, reopen the active OTP screen seamlessly
+    if (e && otpMeta?.phone === fullPhone && cooldown > 0 && stage === 'phone') {
+      setStage('otp');
       return;
     }
 
@@ -227,7 +234,7 @@ export default function AuthPage() {
         return;
       }
 
-      const res = await verifyOtpAndSignIn(fullPhone, otpCode);
+      const res = await verifyOtpAndSignIn(fullPhone, otpCode, otpMeta?.otp_token || null);
       if (!res.needs_registration && res.user) {
         if (res.needs_role_selection || !res.user.role) {
           setExistingPendingUser(res.user);
@@ -309,6 +316,7 @@ export default function AuthPage() {
         full_name: fullName.trim(),
         phone: fullPhone,
         otp_code: otpCode,
+        otp_token: otpMeta?.otp_token || null,
         role,
         email: email.trim() || null,
         donor_data: donorData,
@@ -412,13 +420,13 @@ export default function AuthPage() {
                   className="input"
                   type="tel"
                   inputMode="numeric"
-                  maxLength={countryCode === '+91' ? 10 : 13}
-                  value={cleanDigits}
+                  maxLength={15}
+                  value={rawDigits}
                   onChange={(e) => {
                     setPhoneDigits(e.target.value.replace(/\D/g, ''));
                     setError('');
                   }}
-                  placeholder={countryCode === '+91' ? '9876543210' : 'Mobile number'}
+                  placeholder={countryCode === '+91' ? 'Enter any 10-digit number' : 'Enter phone number'}
                 />
               </div>
             </div>
@@ -499,9 +507,24 @@ export default function AuthPage() {
           </p>
 
           {otpMeta?.is_demo_otp ? (
-            <div className="banner-warning" style={{ fontSize: '0.85rem' }}>
-              <strong>Development / Demo OTP Mode:</strong> No live SMS provider is configured in this environment, so no
-              real SMS was sent. Enter test code <strong style={{ fontSize: '1rem' }}>{otpMeta.demo_otp_code}</strong> below.
+            <div className="banner-warning" style={{ fontSize: '0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <strong>Demo OTP Mode:</strong> Use verification code{' '}
+                <strong style={{ fontSize: '1.05rem', letterSpacing: 1 }}>{otpMeta.demo_otp_code}</strong> below to continue.
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const codeStr = String(otpMeta.demo_otp_code || '').slice(0, 6);
+                  if (codeStr.length === 6) {
+                    setOtpDigits(codeStr.split(''));
+                    setError('');
+                  }
+                }}
+              >
+                Auto-Fill {otpMeta.demo_otp_code}
+              </button>
             </div>
           ) : (
             <div className="banner-info" style={{ fontSize: '0.85rem' }}>

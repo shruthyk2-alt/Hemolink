@@ -204,12 +204,14 @@ class OtpRequestBody(BaseModel):
 class OtpVerifyBody(BaseModel):
     phone: str
     code: str
+    otp_token: Optional[str] = None
 
 
 class PhoneRegisterBody(BaseModel):
     full_name: str
     phone: str
     otp_code: str
+    otp_token: Optional[str] = None
     role: str
     email: Optional[str] = None
     donor_data: Optional[Dict[str, Any]] = None
@@ -498,7 +500,7 @@ def api_request_otp(body: OtpRequestBody) -> Dict[str, Any]:
 @app.post("/api/auth/otp/verify")
 def api_verify_otp(body: OtpVerifyBody) -> Dict[str, Any]:
     try:
-        res = verify_phone_otp(body.phone, body.code, consume=True)
+        res = verify_phone_otp(body.phone, body.code, consume=True, otp_token=body.otp_token)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -524,7 +526,7 @@ def api_verify_otp(body: OtpVerifyBody) -> Dict[str, Any]:
 @app.post("/api/auth/register-phone")
 def api_register_phone(body: PhoneRegisterBody) -> Dict[str, Any]:
     try:
-        verify_phone_otp(body.phone, body.otp_code, consume=False)
+        verify_phone_otp(body.phone, body.otp_code, consume=False, otp_token=body.otp_token)
         user = register_with_phone_otp(
             full_name=body.full_name,
             phone=body.phone,
